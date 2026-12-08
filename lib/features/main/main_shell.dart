@@ -1,0 +1,154 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/animated_nav_bar.dart';
+import '../home/home_screen.dart';
+import '../tabs/progress_tab.dart';
+import '../tabs/settings_tab.dart';
+import '../tabs/workout_tab.dart';
+
+class MainShell extends StatefulWidget {
+  const MainShell({super.key});
+
+  @override
+  State<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends State<MainShell> {
+  int _index = 0;
+
+  static const double _maxContentWidth = 480;
+
+  static const List<NavItem> _items = [
+    NavItem(
+      icon: Icons.home_outlined,
+      activeIcon: Icons.home_rounded,
+      label: 'Home',
+    ),
+    NavItem(
+      icon: Icons.fitness_center_outlined,
+      activeIcon: Icons.fitness_center_rounded,
+      label: 'Workout',
+    ),
+    NavItem(
+      icon: Icons.insights_outlined,
+      activeIcon: Icons.insights_rounded,
+      label: 'Progress',
+    ),
+    NavItem(
+      icon: Icons.settings_outlined,
+      activeIcon: Icons.settings_rounded,
+      label: 'Settings',
+    ),
+  ];
+
+  Widget _page() {
+    switch (_index) {
+      case 0:
+        return const HomeScreen();
+      case 1:
+        return const WorkoutTab();
+      case 2:
+        return const ProgressTab();
+      default:
+        return const SettingsTab();
+    }
+  }
+
+  void _select(int i) {
+    if (i == _index) return;
+    HapticFeedback.selectionClick();
+    setState(() => _index = i);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      extendBody: true,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _maxContentWidth),
+          child: SizedBox.expand(
+            child: Stack(
+              children: [
+                const Positioned(
+                  left: -90,
+                  top: 60,
+                  child: _GlowOrb(size: 280, alpha: 0.16),
+                ),
+                const Positioned(
+                  right: -80,
+                  bottom: -60,
+                  child: _GlowOrb(size: 260, alpha: 0.18),
+                ),
+                Positioned.fill(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 350),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, anim) {
+                      final slide = Tween<Offset>(
+                        begin: const Offset(0.04, 0),
+                        end: Offset.zero,
+                      ).animate(anim);
+                      return FadeTransition(
+                        opacity: anim,
+                        child: SlideTransition(position: slide, child: child),
+                      );
+                    },
+                    child: KeyedSubtree(
+                      key: ValueKey(_index),
+                      child: _page(),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: SafeArea(
+                    top: false,
+                    child: AnimatedNavBar(
+                      items: _items,
+                      index: _index,
+                      onTap: _select,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlowOrb extends StatelessWidget {
+  final double size;
+  final double alpha;
+
+  const _GlowOrb({required this.size, required this.alpha});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+
+    return IgnorePointer(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            colors: [
+              p.orb.withValues(alpha: alpha),
+              p.orb.withValues(alpha: 0),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
