@@ -29,10 +29,11 @@ class ExerciseImage extends StatelessWidget {
       cacheWidth: cacheWidth,
       gaplessPlayback: true,
       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-        if (wasSynchronouslyLoaded || frame != null) {
+        if (wasSynchronouslyLoaded) return child;
+        if (frame != null) {
           return TweenAnimationBuilder<double>(
             tween: Tween<double>(begin: 0, end: 1),
-            duration: const Duration(milliseconds: 300),
+            duration: const Duration(milliseconds: 220),
             builder: (context, v, c) => Opacity(opacity: v, child: c),
             child: child,
           );
@@ -41,7 +42,16 @@ class ExerciseImage extends StatelessWidget {
       },
       errorBuilder: (context, error, stack) {
         debugPrint('Exercise image failed: $src -> $error');
-        return ColoredBox(color: p.surfaceHigh);
+        return ColoredBox(
+          color: p.surfaceHigh,
+          child: Center(
+            child: Icon(
+              Icons.fitness_center_rounded,
+              size: 24,
+              color: p.textDim,
+            ),
+          ),
+        );
       },
     );
   }

@@ -1,22 +1,26 @@
 import 'package:flutter/material.dart';
 
-import '../../data/exercise_model.dart';
 import '../../data/exercise_repository.dart';
 import '../../data/exercise_store.dart';
+import '../../data/progression_engine.dart';
+import '../../data/routine_store.dart';
 import '../../data/session_models.dart';
 import 'workout_session_screen.dart';
 
 bool _launching = false;
 
-// onlyIds diye ho to sirf wahi exercises (usi order mein), warna aaj ka plan.
+// customItems diye ho to custom sets/reps ke saath, warna onlyIds ya aaj ka plan.
 // Plan khali ho to koi session nahi khulta.
 Future<void> startWorkoutSession(
-    BuildContext context, {
-      List<String>? onlyIds,
-    }) async {
+  BuildContext context, {
+  List<String>? onlyIds,
+  List<RoutineItem>? customItems,
+}) async {
   if (_launching) return;
 
-  final ids = onlyIds ?? ExerciseStore.todayPlan.value.toList();
+  final ids = customItems != null
+      ? customItems.map((it) => it.exerciseId).toList()
+      : (onlyIds ?? ExerciseStore.todayPlan.value.toList());
   if (ids.isEmpty) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       const SnackBar(content: Text('Pehle Workout tab se exercises add karo')),
@@ -29,20 +33,33 @@ Future<void> startWorkoutSession(
     final all = await ExerciseRepository.load();
     final byId = {for (final e in all) e.id: e};
 
-    final picked = <Exercise>[];
-    for (final id in ids) {
-      final ex = byId[id];
-      if (ex != null) picked.add(ex);
+    final plan = <PlannedExercise>[];
+    if (customItems != null) {
+      for (final item in customItems) {
+        final ex = byId[item.exerciseId];
+        if (ex != null) {
+          plan.add(
+            ProgressionEngine.build(
+              ex,
+              sets: item.sets,
+              targetReps: item.targetReps,
+            ),
+          );
+        }
+      }
+    } else {
+      for (final id in ids) {
+        final ex = byId[id];
+        if (ex != null) plan.add(ProgressionEngine.build(ex));
+      }
     }
-    if (picked.isEmpty || !context.mounted) return;
-
-    final plan = picked.map((e) => PlannedExercise.from(e)).toList();
+    if (plan.isEmpty || !context.mounted) return;
 
     Navigator.of(context, rootNavigator: true).push(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 450),
-        pageBuilder: (_, __, ___) => WorkoutSessionScreen(plan: plan),
-        transitionsBuilder: (_, anim, __, child) {
+        pageBuilder: (_, _, _) => WorkoutSessionScreen(plan: plan),
+        transitionsBuilder: (_, anim, _, child) {
           final curved = CurvedAnimation(
             parent: anim,
             curve: Curves.easeOutCubic,

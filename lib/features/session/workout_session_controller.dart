@@ -1,15 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 
-import '../../data/profile_store.dart';
 import '../../data/session_models.dart';
 import '../../data/session_store.dart';
+import '../../data/settings_store.dart';
 
 class WorkoutSessionController extends ChangeNotifier {
   final List<PlannedExercise> plan;
   final Map<String, int> _best;
+  final Map<String, double> _bestWeight;
   final Stopwatch _clock = Stopwatch();
 
   // Sirf kaam (set) ka time. Rest, pause aur end par ruk jaata hai.
@@ -18,7 +18,7 @@ class WorkoutSessionController extends ChangeNotifier {
 
   Timer? _ticker;
 
-  static const int restSeconds = 60;
+  int get restSeconds => SettingsStore.restSeconds.value;
 
   int exerciseIndex = 0;
   int setIndex = 0;
@@ -28,12 +28,14 @@ class WorkoutSessionController extends ChangeNotifier {
   final List<String> newPrs = [];
 
   int _restMs = 0;
-  int _restTotalMs = restSeconds * 1000;
+  int _restTotalMs = SettingsStore.restSeconds.value * 1000;
 
   WorkoutSessionController({
     required this.plan,
     required Map<String, int> bestReps,
+    Map<String, double> bestWeights = const {},
   })  : _best = Map<String, int>.from(bestReps),
+        _bestWeight = Map<String, double>.from(bestWeights),
         _exerciseMs = List<int>.filled(plan.length, 0) {
     _clock.start();
     _syncWork();
@@ -50,6 +52,8 @@ class WorkoutSessionController extends ChangeNotifier {
 
   int get totalReps => plan.fold(0, (a, p) => a + p.doneReps);
 
+  double get totalVolume => plan.fold(0, (a, p) => a + p.doneVolume);
+
   int get elapsedSeconds => _clock.elapsed.inSeconds;
 
   int get restSecondsLeft => (_restMs / 1000).ceil();
@@ -57,6 +61,8 @@ class WorkoutSessionController extends ChangeNotifier {
   double get restProgress => _restTotalMs == 0 ? 0 : _restMs / _restTotalMs;
 
   Map<String, int> get bestAfter => Map<String, int>.from(_best);
+
+  Map<String, double> get bestWeightAfter => Map<String, double>.from(_bestWeight);
 
   // Har exercise ka aaj ka session data (save ke liye)
   List<ExerciseDay> todayEntries() {
@@ -70,6 +76,8 @@ class WorkoutSessionController extends ChangeNotifier {
           doneSets: p.doneSets,
           reps: p.doneReps,
           seconds: _exerciseMs[i] ~/ 1000,
+          maxWeight: p.maxWeight,
+          volume: p.doneVolume,
         ),
       );
     }
@@ -84,7 +92,7 @@ class WorkoutSessionController extends ChangeNotifier {
         _restMs = 0;
         resting = false;
         _syncWork();
-        HapticFeedback.mediumImpact();
+        SettingsStore.hapticMedium();
       }
     }
     notifyListeners();
@@ -114,6 +122,15 @@ class WorkoutSessionController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void adjustWeight(double delta) {
+    final next = (currentSet.weight + delta).clamp(0.0, 200.0);
+    // Agle incomplete sets par bhi same weight carry-over karo
+    for (var i = setIndex; i < current.logs.length; i++) {
+      if (!current.logs[i].done) current.logs[i].weight = next;
+    }
+    notifyListeners();
+  }
+
   void completeSet() {
     if (resting || paused || finished) return;
 
@@ -129,6 +146,11 @@ class WorkoutSessionController extends ChangeNotifier {
       _best[ex.name] = set.reps;
       if (prev > 0 && !newPrs.contains(ex.name)) newPrs.add(ex.name);
     }
+    final prevW = _bestWeight[ex.name] ?? 0;
+    if (set.weight > 0 && set.weight > prevW) {
+      _bestWeight[ex.name] = set.weight;
+      if (prevW > 0 && !newPrs.contains(ex.name)) newPrs.add(ex.name);
+    }
 
     if (setIndex < ex.logs.length - 1) {
       setIndex++;
@@ -141,7 +163,7 @@ class WorkoutSessionController extends ChangeNotifier {
       _finish();
     }
 
-    HapticFeedback.heavyImpact();
+    SettingsStore.hapticHeavy();
     _syncWork();
     notifyListeners();
   }

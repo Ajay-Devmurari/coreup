@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/animated_nav_bar.dart';
+import '../../data/exercise_repository.dart';
+import '../../data/settings_store.dart';
 import '../home/home_screen.dart';
 import '../tabs/progress_tab.dart';
 import '../tabs/settings_tab.dart';
@@ -17,6 +18,13 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _index = 0;
+  int _prevIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    ExerciseRepository.preload();
+  }
 
   static const double _maxContentWidth = 480;
 
@@ -58,8 +66,11 @@ class _MainShellState extends State<MainShell> {
 
   void _select(int i) {
     if (i == _index) return;
-    HapticFeedback.selectionClick();
-    setState(() => _index = i);
+    SettingsStore.hapticSelection();
+    setState(() {
+      _prevIndex = _index;
+      _index = i;
+    });
   }
 
   @override
@@ -88,8 +99,11 @@ class _MainShellState extends State<MainShell> {
                     switchInCurve: Curves.easeOutCubic,
                     switchOutCurve: Curves.easeInCubic,
                     transitionBuilder: (child, anim) {
+                      final isIncoming = child.key == ValueKey(_index);
+                      final dir = _index >= _prevIndex ? 1.0 : -1.0;
+                      final offsetX = isIncoming ? 0.05 * dir : -0.05 * dir;
                       final slide = Tween<Offset>(
-                        begin: const Offset(0.04, 0),
+                        begin: Offset(offsetX, 0),
                         end: Offset.zero,
                       ).animate(anim);
                       return FadeTransition(

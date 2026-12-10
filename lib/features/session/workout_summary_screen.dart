@@ -1,11 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../data/session_models.dart';
 import '../../data/session_store.dart';
+import '../../data/settings_store.dart';
 
 class WorkoutSummaryScreen extends StatefulWidget {
   final WorkoutRecord record;
@@ -100,6 +100,14 @@ class _WorkoutSummaryScreenState extends State<WorkoutSummaryScreen>
                   ),
                 ],
               ),
+              if (r.volume > 0) ...[
+                const SizedBox(height: 10),
+                _CountTile(
+                  label: 'Total volume',
+                  value: r.volume,
+                  format: (v) => '${v.round()} kg',
+                ),
+              ],
               if (r.prs.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 _prCard(p, r.prs),
@@ -125,9 +133,9 @@ class _WorkoutSummaryScreenState extends State<WorkoutSummaryScreen>
                         padding: EdgeInsets.only(right: e == 'Hard' ? 0 : 8),
                         child: GestureDetector(
                           onTap: () {
-                            HapticFeedback.selectionClick();
+                            SettingsStore.hapticSelection();
                             setState(() => _effort = e);
-                            widget.record.effort = e;
+                            SessionStore.updateEffort(widget.record, e);
                           },
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 220),

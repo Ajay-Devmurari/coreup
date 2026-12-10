@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/exercise_frames.dart';
+import '../../data/exercise_store.dart';
 import '../../data/session_models.dart';
 import '../../data/session_store.dart';
 import 'workout_session_controller.dart';
@@ -24,6 +25,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
   late final WorkoutSessionController _c = WorkoutSessionController(
     plan: widget.plan,
     bestReps: SessionStore.bestSnapshot(),
+    bestWeights: SessionStore.bestWeightSnapshot(),
   );
   final DateTime _startedAt = DateTime.now();
   bool _navigated = false;
@@ -50,12 +52,22 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
       seconds: _c.elapsedSeconds,
       sets: _c.doneSets,
       reps: _c.totalReps,
+      volume: _c.totalVolume,
       exercises: widget.plan.map((p) => p.name).toList(),
       prs: List<String>.of(_c.newPrs),
       entries: _c.todayEntries(),
     );
 
-    SessionStore.save(record, _c.bestAfter);
+    SessionStore.save(
+      record,
+      _c.bestAfter,
+      bestWeights: _c.bestWeightAfter,
+    );
+    final completedIds = widget.plan
+        .where((p) => p.doneSets >= p.logs.length)
+        .map((p) => p.exercise.id)
+        .toList();
+    ExerciseStore.markDoneToday(completedIds);
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
@@ -228,7 +240,51 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
             'Set ${_c.setIndex + 1} of ${ex.logs.length}  •  Target ${ex.targetReps} ${ex.unit}',
             style: TextStyle(color: p.textMuted, fontSize: 13),
           ),
-          const SizedBox(height: 22),
+          if (ex.lastHint != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: p.surfaceHigh,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    ex.lastHint!,
+                    style: TextStyle(
+                      color: p.textMuted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (ex.progressed) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.accent,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        ex.timed ? '+5s up' : '+2 up',
+                        style: TextStyle(
+                          color: p.onAccent,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 18),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -279,8 +335,52 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 14),
+          _weightStepper(p, _c.currentSet.weight),
+          const SizedBox(height: 20),
           _FormCues(steps: ex.exercise.instructions),
+        ],
+      ),
+    );
+  }
+
+  Widget _weightStepper(AppPalette p, double weight) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _RoundIcon(
+            icon: Icons.remove_rounded,
+            size: 32,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              _c.adjustWeight(weight <= 5 ? -1.0 : -2.5);
+            },
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Text(
+              weight <= 0 ? 'Bodyweight (0 kg)' : '${fmtKg(weight)} kg',
+              style: TextStyle(
+                color: weight <= 0 ? p.textMuted : p.textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          _RoundIcon(
+            icon: Icons.add_rounded,
+            size: 32,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              _c.adjustWeight(weight < 5 ? 1.0 : 2.5);
+            },
+          ),
         ],
       ),
     );

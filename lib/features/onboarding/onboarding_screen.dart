@@ -6,6 +6,7 @@ import 'package:lottie/lottie.dart';
 import '../../app/app_constants.dart';
 import '../../app/routes.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/settings_store.dart';
 import '../../core/widgets/primary_button.dart';
 
 // ---------------------------------------------------------------------------
@@ -96,6 +97,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   bool get _isLast => _index == _pages.length - 1;
 
   void _finish() {
+    SettingsStore.onboardingDone.value = true;
     Navigator.of(context).pushReplacementNamed(AppRoutes.home);
   }
 

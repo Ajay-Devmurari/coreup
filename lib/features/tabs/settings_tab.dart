@@ -1,10 +1,17 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/glass_card.dart';
+import '../../core/widgets/press_scale.dart';
+import '../../core/widgets/profile_avatar.dart';
+import '../../data/exercise_store.dart';
+import '../../data/local_store.dart';
 import '../../data/profile_store.dart';
 import '../../data/session_store.dart';
+import '../../data/settings_store.dart';
 import '../profile/profile_screen.dart';
 
 class SettingsTab extends StatelessWidget {
@@ -32,39 +39,29 @@ class SettingsTab extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          _FadeUp(delayMs: 80, child: _profileTile(context, p)),
+          _FadeUp(delayMs: 60, child: _section(p, 'Account')),
+          const SizedBox(height: 10),
+          _FadeUp(delayMs: 100, child: _profileTile(context, p)),
           const SizedBox(height: 24),
           _FadeUp(delayMs: 160, child: _section(p, 'Appearance')),
           const SizedBox(height: 10),
           _FadeUp(delayMs: 200, child: const _ThemeSwitch()),
-          const SizedBox(height: 12),
-          _FadeUp(delayMs: 260, child: _previewCard(p)),
           const SizedBox(height: 24),
-          _FadeUp(delayMs: 320, child: _section(p, 'Data')),
+          _FadeUp(delayMs: 240, child: _section(p, 'Workout')),
           const SizedBox(height: 10),
-          _FadeUp(
-            delayMs: 360,
-            child: _actionTile(
-              context,
-              p,
-              'Reset workout history',
-              danger: true,
-              onTap: () => _confirmReset(context),
-            ),
-          ),
+          _FadeUp(delayMs: 280, child: const _RestTimerCard()),
+          const SizedBox(height: 10),
+          _FadeUp(delayMs: 320, child: const _WeeklyTargetCard()),
+          const SizedBox(height: 10),
+          _FadeUp(delayMs: 360, child: const _HapticsTile()),
           const SizedBox(height: 24),
-          _FadeUp(delayMs: 420, child: _section(p, 'About')),
+          _FadeUp(delayMs: 400, child: _section(p, 'Data & Storage')),
           const SizedBox(height: 10),
-          _FadeUp(delayMs: 460, child: _infoRow(p, 'Version', '1.0.0')),
-          const SizedBox(height: 8),
-          _FadeUp(
-            delayMs: 500,
-            child: _infoRow(
-              p,
-              'Exercise data',
-              'Free Exercise DB (public domain)',
-            ),
-          ),
+          _FadeUp(delayMs: 440, child: _dataGroupCard(context, p)),
+          const SizedBox(height: 24),
+          _FadeUp(delayMs: 500, child: _section(p, 'About')),
+          const SizedBox(height: 10),
+          _FadeUp(delayMs: 540, child: _aboutGroupCard(p)),
         ],
       ),
     );
@@ -85,32 +82,17 @@ class SettingsTab extends StatelessWidget {
   Widget _profileTile(BuildContext context, AppPalette p) {
     return ValueListenableBuilder<UserProfile>(
       valueListenable: ProfileStore.profile,
-      builder: (context, prof, _) => GestureDetector(
-        onTap: () => openProfile(context),
+      builder: (context, prof, _) => PressScale(
+        scale: 0.97,
+        onTapUp: (d) {
+          SettingsStore.hapticSelection();
+          openProfile(context, origin: d.globalPosition);
+        },
         child: GlassCard(
           radius: 22,
           child: Row(
             children: [
-              Hero(
-                tag: 'profile-avatar-settings',
-                child: Container(
-                  width: 52,
-                  height: 52,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: p.surfaceHigh,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Text(
-                    prof.name.isEmpty ? '?' : prof.name[0].toUpperCase(),
-                    style: TextStyle(
-                      color: p.textPrimary,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-              ),
+              ProfileAvatar(profile: prof, size: 52, fontSize: 20),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -126,7 +108,7 @@ class SettingsTab extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'View profile',
+                      '${prof.goal.label}  •  ${prof.weeklyTarget}d / week',
                       style: TextStyle(color: p.textMuted, fontSize: 12),
                     ),
                   ],
@@ -140,85 +122,94 @@ class SettingsTab extends StatelessWidget {
     );
   }
 
-  // Preview card: theme badalne par iske colors bhi animate hote hain
-  Widget _previewCard(AppPalette p) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(22),
-      ),
+  Widget _dataGroupCard(BuildContext context, AppPalette p) {
+    return GlassCard(
+      radius: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Up next', style: TextStyle(color: p.textMuted, fontSize: 11)),
-          const SizedBox(height: 4),
-          Text(
-            'Full body start',
-            style: TextStyle(
-              color: p.textPrimary,
-              fontSize: 18,
-              fontWeight: FontWeight.w900,
-            ),
+          _groupedActionRow(
+            p,
+            icon: Icons.ios_share_rounded,
+            text: 'Export workout history',
+            onTap: () => _exportHistory(context),
           ),
-          const SizedBox(height: 12),
-          Container(
-            height: 44,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: p.accent,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Text(
-              'Start workout',
-              style: TextStyle(
-                color: p.onAccent,
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
+          Divider(height: 1, color: p.track),
+          _groupedActionRow(
+            p,
+            icon: Icons.delete_outline_rounded,
+            text: 'Reset workout history',
+            danger: true,
+            onTap: () => _confirmReset(context),
+          ),
+          Divider(height: 1, color: p.track),
+          _groupedInfoRow(
+            p,
+            'Local save',
+            LocalStore.isReady
+                ? 'Active (on device)'
+                : 'Inactive — rebuild app',
           ),
         ],
       ),
     );
   }
 
-  Widget _actionTile(
-    BuildContext context,
-    AppPalette p,
-    String text, {
+  Widget _aboutGroupCard(AppPalette p) {
+    return GlassCard(
+      radius: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Column(
+        children: [
+          _groupedInfoRow(p, 'Version', '1.0.0'),
+          Divider(height: 1, color: p.track),
+          _groupedInfoRow(p, 'Exercise data', 'Free Exercise DB (public domain)'),
+        ],
+      ),
+    );
+  }
+
+  Widget _groupedActionRow(
+    AppPalette p, {
+    required IconData icon,
+    required String text,
     required VoidCallback onTap,
     bool danger = false,
   }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: GlassCard(
-        radius: 18,
-        padding: const EdgeInsets.all(16),
+    final fg = danger ? const Color(0xFFE5484D) : p.textPrimary;
+    return PressScale(
+      scale: 0.98,
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        SettingsStore.hapticSelection();
+        onTap();
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 13),
         child: Row(
           children: [
+            Icon(icon, size: 18, color: fg),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
                 text,
                 style: TextStyle(
-                  color: danger ? const Color(0xFFE5484D) : p.textPrimary,
+                  color: fg,
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ),
-            Icon(Icons.chevron_right_rounded, color: p.textMuted),
+            Icon(Icons.chevron_right_rounded, color: p.textMuted, size: 20),
           ],
         ),
       ),
     );
   }
 
-  Widget _infoRow(AppPalette p, String label, String value) {
-    return GlassCard(
-      radius: 18,
-      padding: const EdgeInsets.all(16),
+  Widget _groupedInfoRow(AppPalette p, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 13),
       child: Row(
         children: [
           Text(label, style: TextStyle(color: p.textMuted, fontSize: 13)),
@@ -272,8 +263,333 @@ class SettingsTab extends StatelessWidget {
       ),
     );
     if (ok == true) {
-      SessionStore.history.value = const [];
+      SessionStore.clearHistory(
+        keepTodayPlan: ExerciseStore.todayPlan.value.toList(),
+      );
     }
+  }
+
+  Future<void> _exportHistory(BuildContext context) async {
+    final p = context.pal;
+    final hist = SessionStore.history.value;
+    if (hist.isEmpty) {
+      _showToast(context, p, 'No workouts recorded yet.');
+      return;
+    }
+
+    final payload = hist
+        .map(
+          (r) => {
+            'date': r.date.toIso8601String(),
+            'seconds': r.seconds,
+            'sets': r.sets,
+            'reps': r.reps,
+            'effort': r.effort,
+            'exercises': r.exercises,
+            'prs': r.prs,
+          },
+        )
+        .toList();
+
+    await Clipboard.setData(ClipboardData(text: jsonEncode(payload)));
+    if (!context.mounted) return;
+    _showToast(
+      context,
+      p,
+      'Copied ${hist.length} workout${hist.length == 1 ? '' : 's'} to clipboard.',
+    );
+  }
+
+  void _showToast(BuildContext context, AppPalette p, String msg) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: p.surfaceHigh,
+          content: Text(
+            msg,
+            style: TextStyle(color: p.textPrimary, fontWeight: FontWeight.w600),
+          ),
+        ),
+      );
+  }
+}
+
+class _RestTimerCard extends StatelessWidget {
+  const _RestTimerCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+
+    return ValueListenableBuilder<int>(
+      valueListenable: SettingsStore.restSeconds,
+      builder: (context, current, _) => GlassCard(
+        radius: 20,
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Default rest timer',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Rest duration between sets',
+                        style: TextStyle(color: p.textMuted, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.surfaceHigh,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${current}s',
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                for (var i = 0; i < SettingsStore.restOptions.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: _chip(
+                      p,
+                      SettingsStore.restOptions[i],
+                      SettingsStore.restOptions[i] == current,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(AppPalette p, int sec, bool selected) {
+    return GestureDetector(
+      onTap: () {
+        SettingsStore.hapticSelection();
+        SettingsStore.restSeconds.value = sec;
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        height: 38,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? p.accent : p.surfaceHigh,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          '${sec}s',
+          style: TextStyle(
+            color: selected ? p.onAccent : p.textMuted,
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WeeklyTargetCard extends StatelessWidget {
+  const _WeeklyTargetCard();
+
+  void _step(int delta) {
+    final prof = ProfileStore.profile.value;
+    final next = (prof.weeklyTarget + delta).clamp(1, 7);
+    if (next == prof.weeklyTarget) return;
+    SettingsStore.hapticSelection();
+    ProfileStore.profile.value = prof.copyWith(weeklyTarget: next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+
+    return ValueListenableBuilder<UserProfile>(
+      valueListenable: ProfileStore.profile,
+      builder: (context, prof, _) => GlassCard(
+        radius: 20,
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Weekly target',
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Workouts per week',
+                    style: TextStyle(color: p.textMuted, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            _stepBtn(
+              p,
+              Icons.remove_rounded,
+              enabled: prof.weeklyTarget > 1,
+              onTap: () => _step(-1),
+            ),
+            SizedBox(
+              width: 52,
+              child: Text(
+                '${prof.weeklyTarget}d',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: p.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            _stepBtn(
+              p,
+              Icons.add_rounded,
+              enabled: prof.weeklyTarget < 7,
+              onTap: () => _step(1),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _stepBtn(
+    AppPalette p,
+    IconData icon, {
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: enabled ? onTap : null,
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 180),
+        opacity: enabled ? 1 : 0.35,
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: p.surfaceHigh,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, size: 18, color: p.textPrimary),
+        ),
+      ),
+    );
+  }
+}
+
+class _HapticsTile extends StatelessWidget {
+  const _HapticsTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: SettingsStore.haptics,
+      builder: (context, enabled, _) => GestureDetector(
+        onTap: () {
+          final next = !enabled;
+          SettingsStore.haptics.value = next;
+          if (next) HapticFeedback.selectionClick();
+        },
+        child: GlassCard(
+          radius: 20,
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Haptic feedback',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Vibration on sets and rest',
+                      style: TextStyle(color: p.textMuted, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                width: 48,
+                height: 28,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: enabled ? p.accent : p.surfaceHigh,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: AnimatedAlign(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutBack,
+                  alignment: enabled
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
+                  child: Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: enabled ? p.onAccent : p.textMuted,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -339,7 +655,7 @@ class _ThemeSwitch extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapUp: (d) {
-          HapticFeedback.selectionClick();
+          SettingsStore.hapticSelection();
           AppThemeController.switchTo(context, mode, d.globalPosition);
         },
         child: Center(
@@ -407,4 +723,4 @@ class _FadeUpState extends State<_FadeUp> with SingleTickerProviderStateMixin {
       ),
     );
   }
-}
+}     

@@ -4,8 +4,10 @@ import '../../data/exercise_repository.dart';
 
 import 'package:flutter/material.dart';
 
+import '../../app/app_constants.dart';
 import '../../app/routes.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/settings_store.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -35,7 +37,10 @@ class _SplashScreenState extends State<SplashScreen>
 
     Future.delayed(const Duration(milliseconds: 3600), () {
       if (!mounted) return;
-      Navigator.of(context).pushReplacementNamed(AppRoutes.onboarding);
+      final next = SettingsStore.onboardingDone.value
+          ? AppRoutes.home
+          : AppRoutes.onboarding;
+      Navigator.of(context).pushReplacementNamed(next);
     });
   }
 
@@ -48,6 +53,9 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Scaffold(
       body: AnimatedBuilder(
         animation: Listenable.merge([_intro, _float]),
@@ -70,8 +78,8 @@ class _SplashScreenState extends State<SplashScreen>
                         shape: BoxShape.circle,
                         gradient: RadialGradient(
                           colors: [
-                            AppColors.accent.withValues(alpha: 0.35),
-                            AppColors.accent.withValues(alpha: 0),
+                            p.orb.withValues(alpha: isDark ? 0.30 : 0.25),
+                            p.orb.withValues(alpha: 0),
                           ],
                         ),
                       ),
@@ -171,6 +179,8 @@ class _FloatingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final t = Interval(
       spec.start,
       spec.start + 0.45,
@@ -194,14 +204,14 @@ class _FloatingCard extends StatelessWidget {
               width: 160,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: AppColors.surface,
+                color: p.surface,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: Colors.white10),
-                boxShadow: const [
+                border: Border.all(color: p.track),
+                boxShadow: [
                   BoxShadow(
-                    color: Colors.black54,
-                    blurRadius: 24,
-                    offset: Offset(0, 12),
+                    color: Colors.black.withValues(alpha: isDark ? 0.5 : 0.08),
+                    blurRadius: isDark ? 24 : 18,
+                    offset: Offset(0, isDark ? 12 : 8),
                   ),
                 ],
               ),
@@ -210,10 +220,10 @@ class _FloatingCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: AppColors.accent.withValues(alpha: 0.15),
+                      color: p.accent.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(spec.icon, color: AppColors.accent, size: 20),
+                    child: Icon(spec.icon, color: p.accent, size: 20),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -225,8 +235,8 @@ class _FloatingCard extends StatelessWidget {
                           spec.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: p.textPrimary,
                             fontWeight: FontWeight.w600,
                             fontSize: 13,
                           ),
@@ -236,8 +246,8 @@ class _FloatingCard extends StatelessWidget {
                           spec.sub,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.textMuted,
+                          style: TextStyle(
+                            color: p.textMuted,
                             fontSize: 11,
                           ),
                         ),
@@ -260,10 +270,12 @@ class _Brand extends StatelessWidget {
 
   const _Brand({required this.intro, required this.float});
 
-  static const String _name = 'CoreUp';
-
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const name = AppConstants.appName;
+
     return AnimatedBuilder(
       animation: Listenable.merge([intro, float]),
       builder: (context, _) {
@@ -289,8 +301,8 @@ class _Brand extends StatelessWidget {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: AppColors.accent.withValues(
-                            alpha: 0.5 * (1 - float.value),
+                          color: p.accent.withValues(
+                            alpha: (isDark ? 0.5 : 0.25) * (1 - float.value),
                           ),
                           width: 2,
                         ),
@@ -302,19 +314,21 @@ class _Brand extends StatelessWidget {
                         width: 96,
                         height: 96,
                         decoration: BoxDecoration(
-                          color: AppColors.accent,
+                          color: p.accent,
                           borderRadius: BorderRadius.circular(28),
                           boxShadow: [
                             BoxShadow(
-                              color: AppColors.accent.withValues(alpha: 0.45),
-                              blurRadius: 40,
-                              spreadRadius: 2,
+                              color: p.accent.withValues(
+                                alpha: isDark ? 0.45 : 0.22,
+                              ),
+                              blurRadius: isDark ? 40 : 28,
+                              spreadRadius: isDark ? 2 : 0,
                             ),
                           ],
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.fitness_center,
-                          color: AppColors.onAccent,
+                          color: p.onAccent,
                           size: 44,
                         ),
                       ),
@@ -327,9 +341,10 @@ class _Brand extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (var i = 0; i < _name.length; i++)
+                  for (var i = 0; i < name.length; i++)
                     _Letter(
-                      char: _name[i],
+                      char: name[i],
+                      color: p.textPrimary,
                       t: Interval(
                         0.62 + i * 0.03,
                         0.62 + i * 0.03 + 0.12,
@@ -341,9 +356,9 @@ class _Brand extends StatelessWidget {
               const SizedBox(height: 8),
               Opacity(
                 opacity: tagT,
-                child: const Text(
+                child: Text(
                   'Home workout. No gym.',
-                  style: TextStyle(color: AppColors.textMuted, fontSize: 14),
+                  style: TextStyle(color: p.textMuted, fontSize: 14),
                 ),
               ),
             ],
@@ -356,9 +371,10 @@ class _Brand extends StatelessWidget {
 
 class _Letter extends StatelessWidget {
   final String char;
+  final Color color;
   final double t;
 
-  const _Letter({required this.char, required this.t});
+  const _Letter({required this.char, required this.color, required this.t});
 
   @override
   Widget build(BuildContext context) {
@@ -368,8 +384,8 @@ class _Letter extends StatelessWidget {
         offset: Offset(0, (1 - t) * 18),
         child: Text(
           char,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: color,
             fontSize: 40,
             fontWeight: FontWeight.w800,
             letterSpacing: 1,

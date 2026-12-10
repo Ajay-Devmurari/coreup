@@ -4,16 +4,18 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/glass_card.dart';
+import '../../core/widgets/press_scale.dart';
+import '../../core/widgets/profile_avatar.dart';
 import '../../data/exercise_model.dart';
 import '../../data/exercise_repository.dart';
 import '../../data/exercise_store.dart';
 import '../../data/profile_store.dart';
 import '../../data/session_models.dart';
 import '../../data/session_store.dart';
-import '../profile/profile_screen.dart';
-import '../session/session_launcher.dart';
+import '../../data/settings_store.dart';
 import '../history/day_detail_screen.dart';
-import '../tabs/exercise_detail_sheet.dart';
+import '../profile/profile_screen.dart';
+import 'daily_bonus_card.dart';
 
 double _c01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
 
@@ -34,12 +36,6 @@ String _greeting() {
   if (hour < 12) return 'Good morning';
   if (hour < 17) return 'Good afternoon';
   return 'Good evening';
-}
-
-// Up next card ke liye placeholder (Today card ab real plan se chalta hai)
-class _PlanData {
-  static const String name = 'Full body start';
-  static const String meta = '3 exercises  •  15 min';
 }
 
 // Plan ka ek exercise + aaj ka progress
@@ -102,13 +98,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       a.year == b.year && a.month == b.month && a.day == b.day;
 
   // Workout tab ke "Today" plan se exercises, aaj ke progress ke saath
-  List<_TodayItem> _todayItems(Set<String> ids) {
+  List<_TodayItem> _todayItems(Set<String> pendingIds) {
     final all = ExerciseRepository.cached ?? const <Exercise>[];
     final byId = {for (final ex in all) ex.id: ex};
     final log = SessionStore.todayLog;
+    final planned = SessionStore.plannedOn(DateTime.now());
+    final orderedIds = <String>{...planned, ...pendingIds};
 
     final out = <_TodayItem>[];
-    for (final id in ids) {
+    for (final id in orderedIds) {
       final ex = byId[id];
       if (ex == null) continue;
       out.add(_TodayItem(PlannedExercise.from(ex), log[id]));
@@ -176,35 +174,22 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Widget _header(double e, double l, UserProfile prof) {
     final flame = 1 + 0.06 * math.sin(l * math.pi * 2);
-    final initial = prof.name.trim().isEmpty
-        ? '?'
-        : prof.name.trim()[0].toUpperCase();
 
     return Opacity(
       opacity: _seg(e, 0.0, 0.3),
       child: Row(
         children: [
-          GestureDetector(
-            onTap: () => openProfile(context),
-            child: Hero(
-              tag: 'profile-avatar',
-              child: Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: p.surfaceHigh,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  initial,
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
+          PressScale(
+            scale: 0.92,
+            onTapUp: (d) {
+              SettingsStore.hapticSelection();
+              openProfile(context, origin: d.globalPosition);
+            },
+            child: ProfileAvatar(
+              profile: prof,
+              size: 44,
+              fontSize: 18,
+              radius: 16,
             ),
           ),
           const SizedBox(width: 12),
@@ -264,64 +249,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Widget _upNextCard(double e) {
     return Opacity(
       opacity: _seg(e, 0.05, 0.35),
-      child: GlassCard(
-        radius: 24,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'UP NEXT',
-              style: TextStyle(
-                color: p.accent,
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.5,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              _PlanData.name,
-              style: TextStyle(
-                color: p.textPrimary,
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              _PlanData.meta,
-              style: TextStyle(color: p.textMuted, fontSize: 12),
-            ),
-            const SizedBox(height: 16),
-            GestureDetector(
-              onTap: () => startWorkoutSession(context),
-              child: Container(
-                height: 50,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: p.accent,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Start workout',
-                      style: TextStyle(
-                        color: p.onAccent,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Icon(Icons.play_arrow_rounded, color: p.onAccent, size: 20),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+      child: const DailyBonusCard(),
     );
   }
 
@@ -403,93 +331,175 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  // Har din ek circle: complete = lime + check, aaj = outline, aane wale = dim.
-  // Har din par tap: us din ka poora summary khulta hai
-  // Har din par tap: us din ka summary. Missed din dim letter + border se dikhta hai.
+  // Har din ek circle: complete = check, missed = red cross, today = outline + dot, future = dim.
+  // Har din par tap: us din ka poora summary khulta hai.
   Widget _weekStrip(double e, List<WorkoutRecord> hist) {
     const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    const missedRed = Color(0xFFE5484D);
     final monday = _monday();
     final todayIndex = DateTime.now().weekday - 1;
     final week = _thisWeek(hist);
 
     return GlassCard(
       radius: 20,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: List.generate(days.length, (i) {
-          final day = monday.add(Duration(days: i));
-          final isFuture = i > todayIndex;
-          final isToday = i == todayIndex;
-          final done = !isFuture && week.any((r) => _sameDay(r.date, day));
-          final planned = SessionStore.plannedOn(day);
-          final missed = i < todayIndex && !done && planned.isNotEmpty;
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: List.generate(days.length, (i) {
+              final day = monday.add(Duration(days: i));
+              final isFuture = i > todayIndex;
+              final isToday = i == todayIndex;
+              final done = !isFuture && week.any((r) => _sameDay(r.date, day));
+              final planned = SessionStore.plannedOn(day);
+              final missed = i < todayIndex && !done;
+              final plannedMissed = missed && planned.isNotEmpty;
 
-          final appear = _seg(e, 0.25 + i * 0.04, 0.5 + i * 0.04);
-          final pop = done
-              ? Curves.elasticOut.transform(
-                  _seg(e, 0.4 + i * 0.05, 0.7 + i * 0.05, Curves.linear),
-                )
-              : 1.0;
+              final appear = _seg(e, 0.25 + i * 0.04, 0.5 + i * 0.04);
+              final pop = done
+                  ? Curves.elasticOut.transform(
+                      _seg(e, 0.4 + i * 0.05, 0.7 + i * 0.05, Curves.linear),
+                    )
+                  : 1.0;
 
-          final Color textColor = done
-              ? p.onAccent
-              : missed
-              ? p.textDim
-              : isToday
-              ? p.textPrimary
-              : isFuture
-              ? p.textDim
-              : p.textMuted;
+              final Color bgColor = done
+                  ? p.accent
+                  : missed
+                  ? missedRed.withValues(alpha: plannedMissed ? 0.16 : 0.10)
+                  : p.track;
 
-          final BoxBorder? border = (isToday && !done)
-              ? Border.all(color: p.accent, width: 1.6)
-              : missed
-              ? Border.all(color: p.textDim, width: 1.2)
-              : null;
+              final BoxBorder? border = (isToday && !done)
+                  ? Border.all(color: p.accent, width: 1.8)
+                  : missed
+                  ? Border.all(
+                      color: missedRed.withValues(
+                        alpha: plannedMissed ? 0.85 : 0.35,
+                      ),
+                      width: 1.3,
+                    )
+                  : null;
 
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => openDayDetail(context, day),
-            child: Opacity(
-              opacity: appear,
-              child: Transform.scale(
-                scale: math.max(0.01, pop),
-                child: Container(
-                  width: 36,
-                  height: 36,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: done ? p.accent : p.track,
-                    border: border,
-                    boxShadow: (done && isToday)
-                        ? [
-                            BoxShadow(
-                              color: p.accent.withValues(alpha: 0.35),
-                              blurRadius: 12,
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: done
-                      ? Icon(Icons.check_rounded, size: 18, color: textColor)
-                      : Text(
+              return PressScale(
+                scale: 0.92,
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) {
+                  SettingsStore.hapticSelection();
+                  openDayDetail(context, day, origin: d.globalPosition);
+                },
+                child: Opacity(
+                  opacity: appear,
+                  child: Transform.scale(
+                    scale: math.max(0.01, pop),
+                    child: Column(
+                      children: [
+                        Text(
                           days[i],
                           style: TextStyle(
-                            color: textColor,
-                            fontSize: 13,
-                            fontWeight: isToday
-                                ? FontWeight.w800
-                                : FontWeight.w600,
+                            color: isToday
+                                ? p.textPrimary
+                                : missed
+                                ? missedRed.withValues(alpha: 0.85)
+                                : p.textMuted,
+                            fontSize: 11,
+                            fontWeight:
+                                isToday ? FontWeight.w800 : FontWeight.w600,
                           ),
                         ),
+                        const SizedBox(height: 6),
+                        Container(
+                          width: 34,
+                          height: 34,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: bgColor,
+                            border: border,
+                            boxShadow: (done && isToday)
+                                ? [
+                                    BoxShadow(
+                                      color: p.accent.withValues(alpha: 0.35),
+                                      blurRadius: 12,
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: done
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  size: 17,
+                                  color: p.onAccent,
+                                )
+                              : missed
+                              ? Icon(
+                                  Icons.close_rounded,
+                                  size: 15,
+                                  color: missedRed.withValues(
+                                    alpha: plannedMissed ? 1.0 : 0.75,
+                                  ),
+                                )
+                              : isToday
+                              ? Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: p.accent,
+                                    shape: BoxShape.circle,
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          );
-        }),
+              );
+            }),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _legendDot(p.accent, 'Done', p),
+              const SizedBox(width: 14),
+              _legendDot(missedRed, 'Missed', p),
+              const SizedBox(width: 14),
+              _legendDot(p.accent, 'Today', p, outlined: true),
+            ],
+          ),
+        ],
       ),
+    );
+  }
+
+  Widget _legendDot(
+    Color color,
+    String label,
+    AppPalette p, {
+    bool outlined = false,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: outlined ? Colors.transparent : color,
+            border: outlined ? Border.all(color: color, width: 1.4) : null,
+          ),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: TextStyle(
+            color: p.textMuted,
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
     );
   }
 
@@ -497,72 +507,75 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Widget _planCard(double e) {
     return Opacity(
       opacity: _seg(e, 0.3, 0.55),
-      child: ValueListenableBuilder<Set<String>>(
-        valueListenable: ExerciseStore.todayPlan,
-        builder: (context, ids, _) {
-          final items = _todayItems(ids);
-          final doneCount = items.where((it) => it.done).length;
+      child: ValueListenableBuilder<List<Exercise>?>(
+        valueListenable: ExerciseRepository.listNotifier,
+        builder: (context, _, _) => ValueListenableBuilder<Set<String>>(
+          valueListenable: ExerciseStore.todayPlan,
+          builder: (context, ids, _) {
+            final items = _todayItems(ids);
+            final doneCount = items.where((it) => it.done).length;
 
-          return GlassCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'TODAY',
-                        style: TextStyle(
-                          color: p.accent,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.5,
+            return GlassCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'TODAY',
+                          style: TextStyle(
+                            color: p.accent,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.5,
+                          ),
                         ),
                       ),
-                    ),
-                    if (items.isNotEmpty)
-                      Text(
-                        '$doneCount / ${items.length}',
-                        style: TextStyle(
-                          color: p.textMuted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
+                      if (items.isNotEmpty)
+                        Text(
+                          '$doneCount / ${items.length}',
+                          style: TextStyle(
+                            color: p.textMuted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  items.isEmpty ? 'Aaj ka plan khali hai' : "Today's workout",
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
+                    ],
                   ),
-                ),
-                const SizedBox(height: 14),
-                if (items.isEmpty)
+                  const SizedBox(height: 4),
                   Text(
-                    'Workout tab par exercises "Add to today" karo. Unka progress yahan dikhega.',
+                    items.isEmpty ? 'Aaj ka plan khali hai' : "Today's workout",
                     style: TextStyle(
-                      color: p.textMuted,
-                      fontSize: 13,
-                      height: 1.4,
+                      color: p.textPrimary,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
                     ),
-                  )
-                else
-                  for (var i = 0; i < items.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _rise(
-                        _seg(e, 0.4 + i * 0.1, 0.75 + i * 0.1),
-                        _todayRow(items[i], e, i),
+                  ),
+                  const SizedBox(height: 14),
+                  if (items.isEmpty)
+                    Text(
+                      'Workout tab par exercises "Add to today" karo. Unka progress yahan dikhega.',
+                      style: TextStyle(
+                        color: p.textMuted,
+                        fontSize: 13,
+                        height: 1.4,
                       ),
-                    ),
-              ],
-            ),
-          );
-        },
+                    )
+                  else
+                    for (var i = 0; i < items.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _rise(
+                          _seg(e, 0.4 + i * 0.1, 0.75 + i * 0.1),
+                          _todayRow(items[i], e, i),
+                        ),
+                      ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }

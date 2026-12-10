@@ -1,11 +1,17 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/circular_reveal_route.dart';
 import '../../core/widgets/glass_card.dart';
+import '../../core/widgets/press_scale.dart';
+import '../../core/widgets/profile_avatar.dart';
 import '../../data/profile_store.dart';
 import '../../data/session_store.dart';
+import '../../data/settings_store.dart';
 
 double _c01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
 
@@ -14,17 +20,12 @@ double _seg(double v, double s, double e, [Curve curve = Curves.easeOutCubic]) {
   return curve.transform(_c01((v - s) / (e - s)));
 }
 
-// Home ke avatar se Hero transition ke saath profile kholo
-void openProfile(BuildContext context) {
-  Navigator.of(context).push(
-    PageRouteBuilder<void>(
-      transitionDuration: const Duration(milliseconds: 550),
-      reverseTransitionDuration: const Duration(milliseconds: 400),
-      pageBuilder: (_, __, ___) => const ProfileScreen(),
-      transitionsBuilder: (_, anim, __, child) => FadeTransition(
-        opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
-        child: child,
-      ),
+// Home ya Settings se tap ki jagah se circular reveal ke saath profile kholo
+Future<void> openProfile(BuildContext context, {Offset? origin}) {
+  return Navigator.of(context).push(
+    CircularRevealRoute<void>(
+      origin: origin,
+      builder: (_) => const ProfileScreen(),
     ),
   );
 }
@@ -90,7 +91,7 @@ class _ProfileScreenState extends State<ProfileScreen>
       physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
       children: [
-        _reveal(e, 0.00, _topBar(context, p, prof)),
+        _reveal(e, 0.00, _topBar(context, p)),
         const SizedBox(height: 18),
         _reveal(e, 0.05, _heroCard(context, p, prof)),
         const SizedBox(height: 14),
@@ -132,10 +133,11 @@ class _ProfileScreenState extends State<ProfileScreen>
     );
   }
 
-  Widget _topBar(BuildContext context, AppPalette p, UserProfile prof) {
+  Widget _topBar(BuildContext context, AppPalette p) {
     return Row(
       children: [
-        GestureDetector(
+        PressScale(
+          scale: 0.92,
           onTap: () => Navigator.of(context).pop(),
           child: Container(
             width: 40,
@@ -159,77 +161,57 @@ class _ProfileScreenState extends State<ProfileScreen>
             ),
           ),
         ),
-        GestureDetector(
-          onTap: () => _showEdit(context, prof),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            decoration: BoxDecoration(
-              color: p.accent,
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              'Edit',
-              style: TextStyle(
-                color: p.onAccent,
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ),
       ],
     );
   }
 
-  // Avatar: ring ghoomti hai, initial ke saath
-  Widget _avatar(AppPalette p, String name) {
-    final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
-
-    return Hero(
-      tag: 'profile-avatar',
-      child: SizedBox(
-        width: 104,
-        height: 104,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Transform.rotate(
-              angle: _ring.value * 2 * math.pi,
-              child: Container(
-                width: 104,
-                height: 104,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: SweepGradient(
-                    colors: [
-                      p.accent,
-                      p.accentDeep,
-                      p.accent.withValues(alpha: 0.05),
-                      p.accent,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Container(
-              width: 96,
-              height: 96,
-              alignment: Alignment.center,
+  // Avatar: ring ghoomti hai, saved photo ya initial ke saath
+  Widget _avatar(AppPalette p, UserProfile prof) {
+    return SizedBox(
+      width: 106,
+      height: 106,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Transform.rotate(
+            angle: _ring.value * 2 * math.pi,
+            child: Container(
+              width: 104,
+              height: 104,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: p.surfaceHigh,
-              ),
-              child: Text(
-                initial,
-                style: TextStyle(
-                  color: p.textPrimary,
-                  fontSize: 40,
-                  fontWeight: FontWeight.w900,
+                gradient: SweepGradient(
+                  colors: [
+                    p.accent,
+                    p.accentDeep,
+                    p.accent.withValues(alpha: 0.05),
+                    p.accent,
+                  ],
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+          ProfileAvatar(profile: prof, size: 96, fontSize: 38),
+          Positioned(
+            right: 2,
+            bottom: 2,
+            child: Container(
+              width: 30,
+              height: 30,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: p.accent,
+                shape: BoxShape.circle,
+                border: Border.all(color: p.surface, width: 2.5),
+              ),
+              child: Icon(
+                Icons.camera_alt_rounded,
+                size: 14,
+                color: p.onAccent,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -253,14 +235,18 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _heroCard(BuildContext context, AppPalette p, UserProfile prof) {
-    return GestureDetector(
-      onTap: () => _showEdit(context, prof),
+    return PressScale(
+      scale: 0.98,
+      onTap: () {
+        SettingsStore.hapticSelection();
+        _showEdit(context, prof);
+      },
       child: GlassCard(
         radius: 28,
         padding: const EdgeInsets.fromLTRB(18, 22, 18, 20),
         child: Column(
           children: [
-            _avatar(p, prof.name),
+            _avatar(p, prof),
             const SizedBox(height: 16),
             Text(
               prof.name,
@@ -551,8 +537,12 @@ class _ProfileScreenState extends State<ProfileScreen>
   Widget _goalChip(AppPalette p, FitnessGoal g, UserProfile prof) {
     final selected = prof.goal == g;
 
-    return GestureDetector(
-      onTap: () => ProfileStore.profile.value = prof.copyWith(goal: g),
+    return PressScale(
+      scale: 0.95,
+      onTap: () {
+        SettingsStore.hapticSelection();
+        ProfileStore.profile.value = prof.copyWith(goal: g);
+      },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
@@ -631,8 +621,12 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _stepBtn(AppPalette p, String label, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
+    return PressScale(
+      scale: 0.9,
+      onTap: () {
+        SettingsStore.hapticSelection();
+        onTap();
+      },
       child: Container(
         width: 40,
         height: 40,
@@ -682,10 +676,13 @@ class _EditSheet extends StatefulWidget {
 }
 
 class _EditSheetState extends State<_EditSheet> {
+  final ImagePicker _picker = ImagePicker();
   late final TextEditingController _name =
-  TextEditingController(text: widget.profile.name);
+      TextEditingController(text: widget.profile.name);
   late final TextEditingController _motto =
-  TextEditingController(text: widget.profile.motto);
+      TextEditingController(text: widget.profile.motto);
+  late String? _avatarBase64 = widget.profile.avatarBase64;
+  bool _picking = false;
 
   @override
   void dispose() {
@@ -694,11 +691,45 @@ class _EditSheetState extends State<_EditSheet> {
     super.dispose();
   }
 
+  Future<void> _pickPhoto(ImageSource source) async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    try {
+      final file = await _picker.pickImage(
+        source: source,
+        maxWidth: 400,
+        maxHeight: 400,
+        imageQuality: 82,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      setState(() => _avatarBase64 = base64Encode(bytes));
+      SettingsStore.hapticSelection();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Photo select nahi ho payi. App rebuild ya permission check karo.',
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
   void _save() {
+    SettingsStore.hapticSelection();
     final n = _name.text.trim();
     ProfileStore.profile.value = widget.profile.copyWith(
       name: n.isEmpty ? widget.profile.name : n,
       motto: _motto.text.trim(),
+      avatarBase64: _avatarBase64,
+      clearAvatar: _avatarBase64 == null,
     );
     Navigator.of(context).pop();
   }
@@ -706,16 +737,22 @@ class _EditSheetState extends State<_EditSheet> {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final previewProfile = widget.profile.copyWith(
+      name: _name.text.trim().isEmpty ? widget.profile.name : _name.text.trim(),
+      avatarBase64: _avatarBase64,
+      clearAvatar: _avatarBase64 == null,
+    );
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+      margin: EdgeInsets.fromLTRB(10, 0, 10, 10 + bottomInset),
       decoration: BoxDecoration(
         color: p.surface,
         borderRadius: BorderRadius.circular(28),
       ),
       child: SafeArea(
         top: false,
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -755,11 +792,54 @@ class _EditSheetState extends State<_EditSheet> {
                 ),
               ),
               const SizedBox(height: 16),
-              _field(p, _name, 'Name'),
+              Row(
+                children: [
+                  ProfileAvatar(
+                    profile: previewProfile,
+                    size: 64,
+                    fontSize: 24,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _photoBtn(
+                          p,
+                          Icons.photo_library_rounded,
+                          'Gallery',
+                          () => _pickPhoto(ImageSource.gallery),
+                        ),
+                        _photoBtn(
+                          p,
+                          Icons.camera_alt_rounded,
+                          'Camera',
+                          () => _pickPhoto(ImageSource.camera),
+                        ),
+                        if (_avatarBase64 != null)
+                          _photoBtn(
+                            p,
+                            Icons.delete_outline_rounded,
+                            'Remove',
+                            () {
+                              SettingsStore.hapticSelection();
+                              setState(() => _avatarBase64 = null);
+                            },
+                            danger: true,
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              _field(p, _name, 'Name', onChanged: (_) => setState(() {})),
               const SizedBox(height: 10),
               _field(p, _motto, 'Motto'),
               const SizedBox(height: 18),
-              GestureDetector(
+              PressScale(
+                scale: 0.96,
                 onTap: _save,
                 child: Container(
                   height: 54,
@@ -785,9 +865,51 @@ class _EditSheetState extends State<_EditSheet> {
     );
   }
 
-  Widget _field(AppPalette p, TextEditingController c, String label) {
+  Widget _photoBtn(
+    AppPalette p,
+    IconData icon,
+    String label,
+    VoidCallback onTap, {
+    bool danger = false,
+  }) {
+    final fg = danger ? const Color(0xFFE5484D) : p.textPrimary;
+    return PressScale(
+      scale: 0.94,
+      onTap: _picking ? null : onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: p.surfaceHigh,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: fg),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: fg,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _field(
+    AppPalette p,
+    TextEditingController c,
+    String label, {
+    ValueChanged<String>? onChanged,
+  }) {
     return TextField(
       controller: c,
+      onChanged: onChanged,
       style: TextStyle(color: p.textPrimary, fontSize: 15),
       cursorColor: p.accent,
       decoration: InputDecoration(

@@ -1,0 +1,342 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/glass_card.dart';
+import '../../core/widgets/press_scale.dart';
+import '../../data/daily_challenge_store.dart';
+import '../../data/session_models.dart';
+import '../../data/settings_store.dart';
+
+class DailyBonusCard extends StatefulWidget {
+  const DailyBonusCard({super.key});
+
+  @override
+  State<DailyBonusCard> createState() => _DailyBonusCardState();
+}
+
+class _DailyBonusCardState extends State<DailyBonusCard> {
+  Timer? _timer;
+  int _leftSeconds = 0;
+  bool _running = false;
+  bool _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+    DailyChallengeStore.syncDate();
+    _leftSeconds = DailyChallengeStore.todayBonus.timerSeconds;
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _toggleTimer(int totalSeconds) {
+    SettingsStore.hapticSelection();
+    if (_running) {
+      _timer?.cancel();
+      setState(() => _running = false);
+      return;
+    }
+
+    if (!_started || _leftSeconds <= 0) {
+      _leftSeconds = totalSeconds;
+    }
+    _started = true;
+    setState(() => _running = true);
+
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (_leftSeconds <= 1) {
+        _timer?.cancel();
+        setState(() {
+          _leftSeconds = 0;
+          _running = false;
+          _started = false;
+        });
+        SettingsStore.hapticHeavy();
+        DailyChallengeStore.markDone();
+      } else {
+        setState(() => _leftSeconds -= 1);
+      }
+    });
+  }
+
+  void _completeNow() {
+    _timer?.cancel();
+    setState(() {
+      _running = false;
+      _started = false;
+    });
+    SettingsStore.hapticHeavy();
+    DailyChallengeStore.markDone();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final bonus = DailyChallengeStore.todayBonus;
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: DailyChallengeStore.doneToday,
+      builder: (context, done, _) => ValueListenableBuilder<int>(
+        valueListenable: DailyChallengeStore.totalCompleted,
+        builder: (context, totalDone, _) {
+          return GlassCard(
+            radius: 24,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 280),
+              switchInCurve: Curves.easeOutCubic,
+              child: done
+                  ? _doneView(p, bonus, totalDone)
+                  : _activeView(p, bonus, totalDone),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _activeView(AppPalette p, DailyBonus bonus, int totalDone) {
+    final hasTimer = bonus.timerSeconds > 0;
+    final progress = hasTimer && _started
+        ? 1 - (_leftSeconds / bonus.timerSeconds).clamp(0.0, 1.0)
+        : 0.0;
+
+    return Column(
+      key: const ValueKey<String>('bonus_active'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: p.accent.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.bolt_rounded, size: 13, color: p.accent),
+                  const SizedBox(width: 4),
+                  Text(
+                    'DAILY BONUS',
+                    style: TextStyle(
+                      color: p.accent,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Spacer(),
+            if (totalDone > 0)
+              Text(
+                '$totalDone done',
+                style: TextStyle(
+                  color: p.textMuted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Text(
+          bonus.title,
+          style: TextStyle(
+            color: p.textPrimary,
+            fontSize: 20,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          bonus.tip,
+          style: TextStyle(color: p.textMuted, fontSize: 12, height: 1.35),
+        ),
+        if (hasTimer && _started) ...[
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Text(
+                mmss(_leftSeconds),
+                style: TextStyle(
+                  color: p.textPrimary,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 8,
+                    backgroundColor: p.track,
+                    color: p.accent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 14),
+        if (hasTimer)
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: PressScale(
+                  scale: 0.96,
+                  onTap: () => _toggleTimer(bonus.timerSeconds),
+                  child: Container(
+                    height: 46,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: p.accent,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _running
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          color: p.onAccent,
+                          size: 19,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _running
+                              ? 'Pause'
+                              : _started
+                              ? 'Resume'
+                              : 'Start ${bonus.timerSeconds}s',
+                          style: TextStyle(
+                            color: p.onAccent,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: PressScale(
+                  scale: 0.96,
+                  onTap: _completeNow,
+                  child: Container(
+                    height: 46,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: p.surfaceHigh,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      'Done',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          )
+        else
+          PressScale(
+            scale: 0.96,
+            onTap: _completeNow,
+            child: Container(
+              height: 46,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: p.accent,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.check_rounded, color: p.onAccent, size: 19),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Mark done',
+                    style: TextStyle(
+                      color: p.onAccent,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _doneView(AppPalette p, DailyBonus bonus, int totalDone) {
+    return Row(
+      key: const ValueKey<String>('bonus_done'),
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: p.accent,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(Icons.check_rounded, color: p.onAccent, size: 22),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'DAILY BONUS COMPLETE',
+                style: TextStyle(
+                  color: p.accent,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.2,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                bonus.title,
+                style: TextStyle(
+                  color: p.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '$totalDone bonus${totalDone == 1 ? '' : 'es'} completed  •  New tomorrow',
+                style: TextStyle(color: p.textMuted, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

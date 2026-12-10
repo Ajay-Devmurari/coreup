@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/circular_reveal_route.dart';
 import '../../core/widgets/exercise_frames.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../data/exercise_model.dart';
@@ -57,9 +58,12 @@ Exercise? _findExercise(String id) {
   return null;
 }
 
-Future<void> openDayDetail(BuildContext context, DateTime day) {
+Future<void> openDayDetail(BuildContext context, DateTime day, {Offset? origin}) {
   return Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (_) => DayDetailScreen(day: day)),
+    CircularRevealRoute<void>(
+      origin: origin,
+      builder: (_) => DayDetailScreen(day: day),
+    ),
   );
 }
 
