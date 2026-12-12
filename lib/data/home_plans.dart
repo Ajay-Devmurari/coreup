@@ -1,4 +1,17 @@
+import 'dart:math' as math;
+
 import 'exercise_model.dart';
+
+enum QuickFocus {
+  fullBody('Full Body', ['Chest', 'Legs', 'Core', 'Back', 'Shoulders', 'Arms']),
+  upper('Upper', ['Chest', 'Back', 'Shoulders', 'Arms']),
+  legs('Legs', ['Legs']),
+  core('Core', ['Core']);
+
+  final String label;
+  final List<String> groups;
+  const QuickFocus(this.label, this.groups);
+}
 
 class HomePlan {
   final String id;
@@ -210,5 +223,81 @@ class HomePlans {
     }
 
     return ordered.first;
+  }
+
+  /// Generates a balanced beginner-friendly quick workout for [focus] & [minutes].
+  static HomePlan? generateQuick(
+    List<Exercise> all, {
+    required QuickFocus focus,
+    required int minutes,
+    required bool bodyOnly,
+    int seed = 0,
+  }) {
+    if (all.isEmpty) return null;
+    final raw = bodyOnly ? all.where((e) => e.bodyOnly).toList() : all;
+    final pool = raw.isNotEmpty ? List<Exercise>.from(raw) : List<Exercise>.from(all);
+
+    final count = minutes <= 10 ? 3 : (minutes <= 15 ? 4 : 5);
+    final rng = math.Random(seed);
+
+    List<Exercise> orderedForGroup(String? group) {
+      final matching = pool
+          .where((e) => group == null || e.group == group)
+          .toList();
+      final beginners = matching
+          .where((e) => e.level.toLowerCase() == 'beginner')
+          .toList()
+        ..shuffle(rng);
+      final intermediate = matching
+          .where((e) => e.level.toLowerCase() == 'intermediate')
+          .toList()
+        ..shuffle(rng);
+      final other = matching
+          .where((e) {
+            final lv = e.level.toLowerCase();
+            return lv != 'beginner' && lv != 'intermediate';
+          })
+          .toList()
+        ..shuffle(rng);
+      return [...beginners, ...intermediate, ...other];
+    }
+
+    final picked = <Exercise>[];
+    final used = <String>{};
+
+    for (var i = 0; i < count; i++) {
+      final targetGroup = focus.groups[i % focus.groups.length];
+      final candidates = orderedForGroup(targetGroup);
+      Exercise? next;
+      for (final ex in candidates) {
+        if (!used.contains(ex.id)) {
+          next = ex;
+          break;
+        }
+      }
+      if (next == null) {
+        for (final ex in orderedForGroup(null)) {
+          if (!used.contains(ex.id)) {
+            next = ex;
+            break;
+          }
+        }
+      }
+      if (next != null) {
+        picked.add(next);
+        used.add(next.id);
+      }
+    }
+
+    if (picked.isEmpty) return null;
+
+    return HomePlan(
+      id: 'quick_${focus.name}_$minutes',
+      title: '${focus.label} Quick Mix',
+      subtitle: 'Auto-built ${minutes}m home session',
+      equipmentTag: bodyOnly ? 'No equipment' : 'Home mix',
+      approxMinutes: minutes,
+      exercises: picked,
+    );
   }
 }

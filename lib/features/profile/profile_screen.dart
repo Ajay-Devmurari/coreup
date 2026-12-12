@@ -104,8 +104,6 @@ class _ProfileScreenState extends State<ProfileScreen>
         _reveal(e, 0.45, _achievements(p, hist, streak, minutes)),
         const SizedBox(height: 14),
         _reveal(e, 0.55, _goalCard(p, prof)),
-        const SizedBox(height: 14),
-        _reveal(e, 0.65, _targetCard(p, prof)),
       ],
     );
   }
@@ -559,87 +557,6 @@ class _ProfileScreenState extends State<ProfileScreen>
           style: TextStyle(
             color: selected ? p.onAccent : p.textMuted,
             fontSize: 12,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _targetCard(AppPalette p, UserProfile prof) {
-    void setTarget(int v) {
-      final clamped = v < 1 ? 1 : (v > 7 ? 7 : v);
-      ProfileStore.profile.value = prof.copyWith(weeklyTarget: clamped);
-    }
-
-    return GlassCard(
-      radius: 22,
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _label(p, 'Weekly target'),
-                const SizedBox(height: 6),
-                Text(
-                  '${prof.weeklyTarget} workouts a week',
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          _stepBtn(p, '-', () => setTarget(prof.weeklyTarget - 1)),
-          const SizedBox(width: 12),
-          SizedBox(
-            width: 24,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              transitionBuilder: (child, anim) =>
-                  ScaleTransition(scale: anim, child: child),
-              child: Text(
-                '${prof.weeklyTarget}',
-                key: ValueKey(prof.weeklyTarget),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: p.textPrimary,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          _stepBtn(p, '+', () => setTarget(prof.weeklyTarget + 1)),
-        ],
-      ),
-    );
-  }
-
-  Widget _stepBtn(AppPalette p, String label, VoidCallback onTap) {
-    return PressScale(
-      scale: 0.9,
-      onTap: () {
-        SettingsStore.hapticSelection();
-        onTap();
-      },
-      child: Container(
-        width: 40,
-        height: 40,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: p.surfaceHigh,
-          shape: BoxShape.circle,
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: p.textPrimary,
-            fontSize: 20,
             fontWeight: FontWeight.w800,
           ),
         ),

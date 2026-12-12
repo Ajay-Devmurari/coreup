@@ -1,14 +1,20 @@
 import 'package:coreup/core/theme/app_theme.dart';
+import 'package:coreup/data/auth_service.dart';
+import 'package:coreup/data/auth_validator.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:coreup/data/body_store.dart';
 import 'package:coreup/data/daily_challenge_store.dart';
 import 'package:coreup/data/exercise_model.dart';
 import 'package:coreup/data/exercise_store.dart';
+import 'package:coreup/data/home_plans.dart';
 import 'package:coreup/data/local_store.dart';
 import 'package:coreup/data/profile_store.dart';
 import 'package:coreup/data/progression_engine.dart';
+import 'package:coreup/data/reminder_service.dart';
 import 'package:coreup/data/routine_store.dart';
 import 'package:coreup/data/session_store.dart';
 import 'package:coreup/data/settings_store.dart';
+import 'package:coreup/features/tabs/reminder_time_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,7 +32,13 @@ void main() {
     AppThemeController.mode.value = ThemeMode.light;
     SettingsStore.restSeconds.value = 90;
     SettingsStore.haptics.value = false;
+    SettingsStore.soundEnabled.value = false;
+    SettingsStore.reminderEnabled.value = true;
+    SettingsStore.reminderHour.value = 7;
+    SettingsStore.reminderMinute.value = 30;
+    SettingsStore.use24Hour.value = true;
     SettingsStore.onboardingDone.value = true;
+    SettingsStore.guestMode.value = true;
     ProfileStore.profile.value = const UserProfile(
       name: 'Raj',
       motto: 'Ghar par fit',
@@ -63,6 +75,7 @@ void main() {
       bestWeights: const {'Pushups': 10},
     );
     SessionStore.updateEffort(rec, 'Hard');
+    SessionStore.setNote('Pushups', 'Slow eccentric, 10kg vest');
     ExerciseStore.markDoneToday(const ['Pushups']);
     DailyChallengeStore.markDone();
     BodyStore.add(
@@ -82,6 +95,7 @@ void main() {
         ],
       ),
     );
+    RoutineStore.markDoneToday('r1');
 
     // Allow microtasks/async preference writes to flush
     await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -91,7 +105,13 @@ void main() {
     AppThemeController.mode.value = ThemeMode.dark;
     SettingsStore.restSeconds.value = 60;
     SettingsStore.haptics.value = true;
+    SettingsStore.soundEnabled.value = true;
+    SettingsStore.reminderEnabled.value = false;
+    SettingsStore.reminderHour.value = 19;
+    SettingsStore.reminderMinute.value = 0;
+    SettingsStore.use24Hour.value = false;
     SettingsStore.onboardingDone.value = false;
+    SettingsStore.guestMode.value = false;
     ProfileStore.profile.value = const UserProfile(
       name: 'Athlete',
       motto: 'Small steps, every day.',
@@ -116,7 +136,13 @@ void main() {
     expect(AppThemeController.mode.value, ThemeMode.light);
     expect(SettingsStore.restSeconds.value, 90);
     expect(SettingsStore.haptics.value, isFalse);
+    expect(SettingsStore.soundEnabled.value, isFalse);
+    expect(SettingsStore.reminderEnabled.value, isTrue);
+    expect(SettingsStore.reminderHour.value, 7);
+    expect(SettingsStore.reminderMinute.value, 30);
+    expect(SettingsStore.use24Hour.value, isTrue);
     expect(SettingsStore.onboardingDone.value, isTrue);
+    expect(SettingsStore.guestMode.value, isTrue);
     expect(ProfileStore.profile.value.name, 'Raj');
     expect(ProfileStore.profile.value.goal, FitnessGoal.strength);
     expect(ProfileStore.profile.value.weeklyTarget, 5);
@@ -128,6 +154,8 @@ void main() {
     expect(SessionStore.history.value.first.volume, 300);
     expect(SessionStore.bestSnapshot()['Pushups'], 12);
     expect(SessionStore.bestWeightSnapshot()['Pushups'], 10);
+    expect(SessionStore.noteFor('Pushups'), 'Slow eccentric, 10kg vest');
+    expect(SessionStore.historyFor('Pushups').length, 1);
     expect(SessionStore.plannedOn(DateTime.now()), ['Pushups', 'Squats']);
     expect(SessionStore.todayLog['Pushups']?.doneSets, 3);
     expect(DailyChallengeStore.doneToday.value, isTrue);
@@ -136,6 +164,7 @@ void main() {
     expect(RoutineStore.routines.value.first.name, 'Morning Push');
     expect(RoutineStore.routines.value.first.items.first.sets, 4);
     expect(RoutineStore.routines.value.first.items.first.targetReps, 15);
+    expect(RoutineStore.isDoneToday(RoutineStore.routines.value.first), isTrue);
     expect(BodyStore.entries.value.length, 1);
     expect(BodyStore.entries.value.first.weightKg, 68.5);
     expect(BodyStore.entries.value.first.waistCm, 82);
@@ -163,5 +192,158 @@ void main() {
     expect(ExerciseStore.todayPlan.value, {'Squats', 'Plank', 'Lunges'});
     final added2 = ExerciseStore.addAllToday(const ['Plank']);
     expect(added2, 0);
+
+    // Verify full JSON backup export & restore
+    final backupJson = LocalStore.exportBackupJson();
+    SessionStore.clearHistory();
+    SessionStore.setNote('Pushups', '');
+    RoutineStore.restore(const []);
+    BodyStore.clear();
+    expect(SessionStore.history.value, isEmpty);
+
+    final restoredCount = LocalStore.restoreBackupJson(backupJson);
+    expect(restoredCount, 1);
+    expect(SessionStore.history.value.length, 1);
+    expect(SessionStore.noteFor('Pushups'), 'Slow eccentric, 10kg vest');
+    expect(RoutineStore.routines.value.length, 1);
+    expect(BodyStore.entries.value.length, 1);
+  });
+
+  test('ReminderService.nextTrigger and formatReminderTime work for 12h/24h', () {
+    final morning = DateTime(2026, 12, 10, 9, 15);
+    final laterToday = ReminderService.nextTrigger(18, 30, from: morning);
+    expect(laterToday, DateTime(2026, 12, 10, 18, 30));
+
+    final passedToday = ReminderService.nextTrigger(9, 15, from: morning);
+    expect(passedToday, DateTime(2026, 12, 11, 9, 15));
+
+    final pastHour = ReminderService.nextTrigger(7, 0, from: morning);
+    expect(pastHour, DateTime(2026, 12, 11, 7, 0));
+
+    expect(formatReminderTime(0, 5, use24Hour: false), '12:05 AM');
+    expect(formatReminderTime(19, 0, use24Hour: false), '7:00 PM');
+    expect(formatReminderTime(0, 5, use24Hour: true), '00:05');
+    expect(formatReminderTime(19, 0, use24Hour: true), '19:00');
+
+    final cdLater = ReminderService.nextCountdown(
+      11,
+      0,
+      from: DateTime(2026, 12, 10, 9, 15, 20),
+    );
+    expect(cdLater.dayLabel, 'Today');
+    expect(cdLater.inLabel, '1h 45m');
+
+    final cdTomorrow = ReminderService.nextCountdown(
+      7,
+      0,
+      from: DateTime(2026, 12, 31, 21, 0),
+    );
+    expect(cdTomorrow.dayLabel, 'Tomorrow');
+    expect(cdTomorrow.inLabel, '10h');
+  });
+
+  test('HomePlans.generateQuick builds unique balanced quick sessions', () {
+    Exercise ex(String name, String muscle, {String eq = 'body only'}) =>
+        Exercise(
+          name: name,
+          level: 'beginner',
+          equipment: eq,
+          force: 'push',
+          mechanic: 'compound',
+          primaryMuscles: [muscle],
+          secondaryMuscles: const [],
+          instructions: const [],
+          imageUrls: const [],
+        );
+
+    final list = [
+      ex('Pushups', 'chest'),
+      ex('Air Squats', 'quadriceps'),
+      ex('Plank', 'abdominals'),
+      ex('Superman', 'lower back'),
+      ex('Pike Pushups', 'shoulders'),
+      ex('Dumbbell Curl', 'biceps', eq: 'dumbbell'),
+    ];
+
+    final body10 = HomePlans.generateQuick(
+      list,
+      focus: QuickFocus.fullBody,
+      minutes: 10,
+      bodyOnly: true,
+      seed: 3,
+    );
+    expect(body10, isNotNull);
+    expect(body10!.exercises.length, 3);
+    expect(body10.exercises.every((e) => e.bodyOnly), isTrue);
+
+    final full20 = HomePlans.generateQuick(
+      list,
+      focus: QuickFocus.fullBody,
+      minutes: 20,
+      bodyOnly: false,
+      seed: 7,
+    );
+    expect(full20, isNotNull);
+    expect(full20!.exercises.length, 5);
+    expect(full20.exercises.map((e) => e.id).toSet().length, 5);
+
+    // DailyChallengeStore resets doneToday when date rolls over
+    DailyChallengeStore.restore(savedDate: '2026-01-01', savedTotal: 4);
+    expect(DailyChallengeStore.doneToday.value, isFalse);
+    DailyChallengeStore.doneToday.value = true;
+    DailyChallengeStore.syncDate();
+    expect(DailyChallengeStore.doneToday.value, isFalse);
+    expect(DailyChallengeStore.totalCompleted.value, 4);
+  });
+
+  test('AuthValidator checks name, email domains, password, and strength', () {
+    expect(AuthValidator.validateName(''), isNotNull);
+    expect(AuthValidator.validateName('12345'), isNotNull);
+    expect(AuthValidator.validateName('Ajay Dev'), isNull);
+
+    expect(AuthValidator.validateEmail(''), isNotNull);
+    expect(AuthValidator.validateEmail('Ajay'), isNotNull);
+    expect(AuthValidator.validateEmail('a b@gmail.com'), isNotNull);
+    expect(AuthValidator.validateEmail('.ajay@gmail.com'), isNotNull);
+    expect(AuthValidator.validateEmail('ajay@gmail..com'), isNotNull);
+    expect(AuthValidator.validateEmail('ajay@-gmail.com'), isNotNull);
+    expect(AuthValidator.validateEmail('tempmail@gl.com'), contains('gmail.com'));
+    expect(AuthValidator.validateEmail('ajay@gamil.com'), contains('gmail.com'));
+    expect(AuthValidator.validateEmail('user@tempmail.com'), isNotNull);
+    expect(AuthValidator.validateEmail('user@example.com'), isNotNull);
+    expect(AuthValidator.validateEmail('ajay@gmail.com'), isNull);
+
+    // Sign-in password: non-empty & >= 6 chars
+    expect(AuthValidator.validatePassword('', isSignUp: false), isNotNull);
+    expect(AuthValidator.validatePassword('12345', isSignUp: false), isNotNull);
+    expect(AuthValidator.validatePassword('123456', isSignUp: false), isNull);
+
+    // Sign-up password: no spaces, letters + digits, >= 6 chars
+    expect(AuthValidator.validatePassword('abcdef', isSignUp: true), isNotNull);
+    expect(AuthValidator.validatePassword('123456', isSignUp: true), isNotNull);
+    expect(AuthValidator.validatePassword('abc 123', isSignUp: true), isNotNull);
+    expect(AuthValidator.validatePassword('CoreUp1', isSignUp: true), isNull);
+
+    expect(AuthValidator.passwordStrength('').level, 0);
+    expect(AuthValidator.passwordStrength('abc').level, 1);
+    expect(AuthValidator.passwordStrength('abc 123456').level, 1);
+    expect(AuthValidator.passwordStrength('coreup1').level, 2);
+    expect(AuthValidator.passwordStrength('CoreUp@2026').level, 3);
+  });
+
+  test('AuthService.friendlyError separates invalid email from OTP errors', () {
+    const badEmailErr = AuthException(
+      '{"code":"email_address_invalid","message":"Email address \\"a@gl.com\\" is invalid"}',
+    );
+    expect(
+      AuthService.friendlyError(badEmailErr),
+      equals('Please enter a valid email address.'),
+    );
+
+    const badOtpErr = AuthException('Token has expired or is invalid');
+    expect(
+      AuthService.friendlyError(badOtpErr, isOtp: true),
+      equals('Code is invalid or expired. Try resending.'),
+    );
   });
 }

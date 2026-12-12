@@ -16,23 +16,99 @@ class DailyBonusCard extends StatefulWidget {
   State<DailyBonusCard> createState() => _DailyBonusCardState();
 }
 
-class _DailyBonusCardState extends State<DailyBonusCard> {
+class _DailyBonusCardState extends State<DailyBonusCard>
+    with WidgetsBindingObserver {
   Timer? _timer;
+  Timer? _fadeTimer;
+  Timer? _hideTimer;
   int _leftSeconds = 0;
   bool _running = false;
   bool _started = false;
+  late bool _fadingOut;
+  late bool _hidden;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     DailyChallengeStore.syncDate();
     _leftSeconds = DailyChallengeStore.todayBonus.timerSeconds;
+    _hidden = DailyChallengeStore.doneToday.value;
+    _fadingOut = _hidden;
+    DailyChallengeStore.doneToday.addListener(_onDoneChanged);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    DailyChallengeStore.doneToday.removeListener(_onDoneChanged);
     _timer?.cancel();
+    _fadeTimer?.cancel();
+    _hideTimer?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      DailyChallengeStore.syncDate();
+    }
+  }
+
+  void _onDoneChanged() {
+    if (!mounted) return;
+    final isDone = DailyChallengeStore.doneToday.value;
+    _fadeTimer?.cancel();
+    _hideTimer?.cancel();
+    if (isDone) {
+      _fadeTimer = Timer(const Duration(milliseconds: 1200), () {
+        if (!mounted || !DailyChallengeStore.doneToday.value) return;
+        setState(() => _fadingOut = true);
+        _hideTimer = Timer(const Duration(milliseconds: 260), () {
+          if (!mounted || !DailyChallengeStore.doneToday.value) return;
+          setState(() => _hidden = true);
+        });
+      });
+    } else {
+      setState(() {
+        _fadingOut = false;
+        _hidden = false;
+        _running = false;
+        _started = false;
+        _leftSeconds = DailyChallengeStore.todayBonus.timerSeconds;
+      });
+    }
+  }
+
+  void _showCompleteToast(AppPalette p, DailyBonus bonus, int totalDone) {
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+          backgroundColor: p.surfaceHigh,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          content: Row(
+            children: [
+              Icon(Icons.bolt_rounded, color: p.accent, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${bonus.title} complete! New bonus tomorrow ($totalDone done)',
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
   }
 
   void _toggleTimer(int totalSeconds) {
@@ -61,6 +137,11 @@ class _DailyBonusCardState extends State<DailyBonusCard> {
         });
         SettingsStore.hapticHeavy();
         DailyChallengeStore.markDone();
+        _showCompleteToast(
+          context.pal,
+          DailyChallengeStore.todayBonus,
+          DailyChallengeStore.totalCompleted.value,
+        );
       } else {
         setState(() => _leftSeconds -= 1);
       }
@@ -75,6 +156,11 @@ class _DailyBonusCardState extends State<DailyBonusCard> {
     });
     SettingsStore.hapticHeavy();
     DailyChallengeStore.markDone();
+    _showCompleteToast(
+      context.pal,
+      DailyChallengeStore.todayBonus,
+      DailyChallengeStore.totalCompleted.value,
+    );
   }
 
   @override
@@ -87,15 +173,41 @@ class _DailyBonusCardState extends State<DailyBonusCard> {
       builder: (context, done, _) => ValueListenableBuilder<int>(
         valueListenable: DailyChallengeStore.totalCompleted,
         builder: (context, totalDone, _) {
-          return GlassCard(
-            radius: 24,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 280),
-              switchInCurve: Curves.easeOutCubic,
-              child: done
-                  ? _doneView(p, bonus, totalDone)
-                  : _activeView(p, bonus, totalDone),
-            ),
+          return AnimatedSize(
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeInOutCubic,
+            alignment: Alignment.topCenter,
+            child: !_hidden
+                ? Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: AnimatedSlide(
+                      duration: const Duration(milliseconds: 280),
+                      curve: Curves.easeInCubic,
+                      offset: _fadingOut
+                          ? const Offset(0, -0.18)
+                          : Offset.zero,
+                      child: AnimatedScale(
+                        duration: const Duration(milliseconds: 280),
+                        curve: Curves.easeInCubic,
+                        scale: _fadingOut ? 0.94 : 1,
+                        child: AnimatedOpacity(
+                          duration: const Duration(milliseconds: 260),
+                          opacity: _fadingOut ? 0 : 1,
+                          child: GlassCard(
+                            radius: 24,
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 280),
+                              switchInCurve: Curves.easeOutCubic,
+                              child: done
+                                  ? _doneView(p, bonus, totalDone)
+                                  : _activeView(p, bonus, totalDone),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                : const SizedBox(width: double.infinity, height: 0),
           );
         },
       ),

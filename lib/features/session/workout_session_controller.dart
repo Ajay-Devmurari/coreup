@@ -93,6 +93,7 @@ class WorkoutSessionController extends ChangeNotifier {
         resting = false;
         _syncWork();
         SettingsStore.hapticMedium();
+        SettingsStore.playRestAlert();
       }
     }
     notifyListeners();
@@ -128,6 +129,13 @@ class WorkoutSessionController extends ChangeNotifier {
     for (var i = setIndex; i < current.logs.length; i++) {
       if (!current.logs[i].done) current.logs[i].weight = next;
     }
+    notifyListeners();
+  }
+
+  void addExtraSet() {
+    if (finished) return;
+    final ex = current;
+    ex.logs.add(SetLog(ex.targetReps, weight: currentSet.weight));
     notifyListeners();
   }
 

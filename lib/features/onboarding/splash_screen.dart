@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../app/app_constants.dart';
 import '../../app/routes.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/auth_service.dart';
 import '../../data/settings_store.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -37,9 +38,13 @@ class _SplashScreenState extends State<SplashScreen>
 
     Future.delayed(const Duration(milliseconds: 3600), () {
       if (!mounted) return;
-      final next = SettingsStore.onboardingDone.value
-          ? AppRoutes.home
-          : AppRoutes.onboarding;
+      final hasAccess =
+          AuthService.isSignedIn || SettingsStore.guestMode.value;
+      final next = !hasAccess
+          ? AppRoutes.auth
+          : (SettingsStore.onboardingDone.value
+                ? AppRoutes.home
+                : AppRoutes.onboarding);
       Navigator.of(context).pushReplacementNamed(next);
     });
   }

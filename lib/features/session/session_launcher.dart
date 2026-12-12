@@ -15,6 +15,7 @@ Future<void> startWorkoutSession(
   BuildContext context, {
   List<String>? onlyIds,
   List<RoutineItem>? customItems,
+  String? routineId,
 }) async {
   if (_launching) return;
 
@@ -58,7 +59,10 @@ Future<void> startWorkoutSession(
     Navigator.of(context, rootNavigator: true).push(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 450),
-        pageBuilder: (_, _, _) => WorkoutSessionScreen(plan: plan),
+        pageBuilder: (_, _, _) => WorkoutSessionScreen(
+          plan: plan,
+          routineId: routineId,
+        ),
         transitionsBuilder: (_, anim, _, child) {
           final curved = CurvedAnimation(
             parent: anim,

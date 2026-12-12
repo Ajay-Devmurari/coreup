@@ -40,6 +40,56 @@ Future<void> showRoutineDetailSheet(
   );
 }
 
+Future<void> launchRoutineWithConfirm(
+  BuildContext context,
+  CustomRoutine routine,
+) async {
+  if (!RoutineStore.isDoneToday(routine)) {
+    await startWorkoutSession(
+      context,
+      customItems: routine.items,
+      routineId: routine.id,
+    );
+    return;
+  }
+
+  final p = context.pal;
+  final again = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: p.surface,
+      title: Text(
+        'Already completed today',
+        style: TextStyle(color: p.textPrimary, fontWeight: FontWeight.w800),
+      ),
+      content: Text(
+        'You already finished "${routine.name}" today. Want to do another round?',
+        style: TextStyle(color: p.textMuted),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text('Not now', style: TextStyle(color: p.textMuted)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(
+            'Start again',
+            style: TextStyle(color: p.accent, fontWeight: FontWeight.w800),
+          ),
+        ),
+      ],
+    ),
+  );
+  if (again == true && context.mounted) {
+    await startWorkoutSession(
+      context,
+      customItems: routine.items,
+      routineId: routine.id,
+    );
+  }
+}
+
 class _RoutineBuilderSheet extends StatefulWidget {
   final List<Exercise> all;
   final CustomRoutine? existing;
@@ -618,6 +668,7 @@ class _RoutineDetailSheet extends StatelessWidget {
     final p = context.pal;
     final byId = {for (final e in all) e.id: e};
     final maxH = MediaQuery.sizeOf(context).height * 0.85;
+    final doneToday = RoutineStore.isDoneToday(routine);
 
     return Container(
       margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
@@ -656,6 +707,38 @@ class _RoutineDetailSheet extends StatelessWidget {
                             '${routine.items.length} exercises  •  ${routine.totalSets} sets',
                             style: TextStyle(color: p.textMuted, fontSize: 12),
                           ),
+                          if (doneToday) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: p.accent.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.check_circle_rounded,
+                                    size: 13,
+                                    color: p.accent,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'Completed today',
+                                    style: TextStyle(
+                                      color: p.accent,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -803,10 +886,7 @@ class _RoutineDetailSheet extends StatelessWidget {
                         onTap: () {
                           SettingsStore.hapticSelection();
                           Navigator.of(context).pop();
-                          startWorkoutSession(
-                            parent,
-                            customItems: routine.items,
-                          );
+                          launchRoutineWithConfirm(parent, routine);
                         },
                         child: Container(
                           height: 52,
@@ -816,7 +896,7 @@ class _RoutineDetailSheet extends StatelessWidget {
                             borderRadius: BorderRadius.circular(16),
                           ),
                           child: Text(
-                            'Start routine',
+                            doneToday ? 'Repeat routine' : 'Start routine',
                             style: TextStyle(
                               color: p.onAccent,
                               fontSize: 14,

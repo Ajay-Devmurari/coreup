@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/animated_nav_bar.dart';
 import '../../data/exercise_repository.dart';

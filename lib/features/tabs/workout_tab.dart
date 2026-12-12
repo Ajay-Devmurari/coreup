@@ -9,10 +9,10 @@ import '../../data/exercise_repository.dart';
 import '../../data/exercise_store.dart';
 import '../../data/home_plans.dart';
 import '../../data/routine_store.dart';
+import '../../data/session_store.dart';
 import '../../data/settings_store.dart';
 import '../routines/routine_builder_sheet.dart';
 import '../session/home_plan_sheet.dart';
-import '../session/session_launcher.dart';
 import '../session/today_plan_sheet.dart';
 import 'exercise_detail_sheet.dart';
 
@@ -141,7 +141,16 @@ class _WorkoutTabState extends State<WorkoutTab> {
                 ),
                 if (showTopSections) ...[
                   SliverPadding(
-                    padding: const EdgeInsets.only(top: 24),
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                    sliver: SliverToBoxAdapter(
+                      child: _QuickWorkoutBuilder(
+                        all: all,
+                        bodyOnlyFilter: _bodyOnly,
+                      ),
+                    ),
+                  ),
+                  SliverPadding(
+                    padding: const EdgeInsets.only(top: 22),
                     sliver: SliverToBoxAdapter(
                       child: _myRoutinesSection(all),
                     ),
@@ -371,9 +380,14 @@ class _WorkoutTabState extends State<WorkoutTab> {
   }
 
   Widget _myRoutinesSection(List<Exercise> all) {
-    return ValueListenableBuilder<List<CustomRoutine>>(
-      valueListenable: RoutineStore.routines,
-      builder: (context, routines, _) {
+    return AnimatedBuilder(
+      animation: Listenable.merge([
+        RoutineStore.routines,
+        RoutineStore.completedToday,
+        SessionStore.history,
+      ]),
+      builder: (context, _) {
+        final routines = RoutineStore.routines.value;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -392,34 +406,23 @@ class _WorkoutTabState extends State<WorkoutTab> {
                   ),
                   const Spacer(),
                   PressScale(
-                    scale: 0.94,
+                    scale: 0.9,
                     onTap: () {
                       SettingsStore.hapticSelection();
                       showRoutineBuilder(context, all);
                     },
                     child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 5,
-                      ),
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: p.surfaceHigh,
-                        borderRadius: BorderRadius.circular(999),
+                        color: p.accent,
+                        shape: BoxShape.circle,
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.add_rounded, size: 14, color: p.accent),
-                          const SizedBox(width: 3),
-                          Text(
-                            'New',
-                            style: TextStyle(
-                              color: p.textPrimary,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
+                      child: Icon(
+                        Icons.add_rounded,
+                        size: 18,
+                        color: p.onAccent,
                       ),
                     ),
                   ),
@@ -509,6 +512,8 @@ class _WorkoutTabState extends State<WorkoutTab> {
   }
 
   Widget _customRoutineCard(CustomRoutine routine, List<Exercise> all) {
+    final doneToday = RoutineStore.isDoneToday(routine);
+
     return PressScale(
       scale: 0.96,
       onTap: () {
@@ -516,44 +521,73 @@ class _WorkoutTabState extends State<WorkoutTab> {
         showRoutineDetailSheet(context, routine, all);
       },
       child: Container(
-        width: 196,
+        width: 204,
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: p.surface,
           borderRadius: BorderRadius.circular(20),
+          border: doneToday
+              ? Border.all(color: p.accent.withValues(alpha: 0.45), width: 1.2)
+              : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Text(
-                  '${routine.items.length} exercises  •  ${routine.totalSets} sets',
-                  style: TextStyle(
-                    color: p.textMuted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
+                if (doneToday)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.accent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      'Done today',
+                      style: TextStyle(
+                        color: p.accent,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: Text(
+                      '${routine.items.length} exercises  •  ${routine.totalSets} sets',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.textMuted,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
-                ),
-                const Spacer(),
+                if (doneToday) const Spacer(),
                 PressScale(
                   scale: 0.88,
                   onTap: () {
                     SettingsStore.hapticSelection();
-                    startWorkoutSession(context, customItems: routine.items);
+                    launchRoutineWithConfirm(context, routine);
                   },
                   child: Container(
                     width: 28,
                     height: 28,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: p.accent,
+                      color: doneToday ? p.surfaceHigh : p.accent,
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      Icons.play_arrow_rounded,
+                      doneToday
+                          ? Icons.check_rounded
+                          : Icons.play_arrow_rounded,
                       size: 16,
-                      color: p.onAccent,
+                      color: doneToday ? p.accent : p.onAccent,
                     ),
                   ),
                 ),
@@ -570,6 +604,13 @@ class _WorkoutTabState extends State<WorkoutTab> {
                 fontWeight: FontWeight.w900,
               ),
             ),
+            if (doneToday) ...[
+              const SizedBox(height: 2),
+              Text(
+                '${routine.items.length} exercises  •  ${routine.totalSets} sets',
+                style: TextStyle(color: p.textMuted, fontSize: 11),
+              ),
+            ],
           ],
         ),
       ),
@@ -1056,6 +1097,91 @@ class _PulseSkeletonState extends State<_PulseSkeleton>
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _QuickWorkoutBuilder extends StatelessWidget {
+  final List<Exercise> all;
+  final bool bodyOnlyFilter;
+
+  const _QuickWorkoutBuilder({
+    required this.all,
+    required this.bodyOnlyFilter,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+
+    return PressScale(
+      scale: 0.98,
+      onTap: () {
+        SettingsStore.hapticSelection();
+        showQuickMixSheet(context, all, initialBodyOnly: bodyOnlyFilter);
+      },
+      child: GlassCard(
+        radius: 20,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: p.accent.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                Icons.auto_awesome_rounded,
+                size: 19,
+                color: p.accent,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Quick Mix',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    'Auto-build a 10–20 min session',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.textMuted, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(
+                color: p.accent,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Text(
+                'Build',
+                style: TextStyle(
+                  color: p.onAccent,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

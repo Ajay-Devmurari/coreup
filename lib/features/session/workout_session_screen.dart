@@ -6,16 +6,21 @@ import 'package:flutter/services.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/exercise_frames.dart';
+import '../../core/widgets/press_scale.dart';
 import '../../data/exercise_store.dart';
+import '../../data/routine_store.dart';
 import '../../data/session_models.dart';
 import '../../data/session_store.dart';
+import '../../data/settings_store.dart';
+import '../tabs/exercise_detail_sheet.dart';
 import 'workout_session_controller.dart';
 import 'workout_summary_screen.dart';
 
 class WorkoutSessionScreen extends StatefulWidget {
   final List<PlannedExercise> plan;
+  final String? routineId;
 
-  const WorkoutSessionScreen({super.key, required this.plan});
+  const WorkoutSessionScreen({super.key, required this.plan, this.routineId});
 
   @override
   State<WorkoutSessionScreen> createState() => _WorkoutSessionScreenState();
@@ -68,6 +73,10 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
         .map((p) => p.exercise.id)
         .toList();
     ExerciseStore.markDoneToday(completedIds);
+    if (widget.routineId != null &&
+        completedIds.length >= widget.plan.length) {
+      RoutineStore.markDoneToday(widget.routineId!);
+    }
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
@@ -236,9 +245,40 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
             ),
           ),
           const SizedBox(height: 6),
-          Text(
-            'Set ${_c.setIndex + 1} of ${ex.logs.length}  •  Target ${ex.targetReps} ${ex.unit}',
-            style: TextStyle(color: p.textMuted, fontSize: 13),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                'Set ${_c.setIndex + 1} of ${ex.logs.length}  •  Target ${ex.targetReps} ${ex.unit}',
+                style: TextStyle(color: p.textMuted, fontSize: 13),
+              ),
+              const SizedBox(width: 8),
+              PressScale(
+                scale: 0.92,
+                onTap: () {
+                  SettingsStore.hapticSelection();
+                  _c.addExtraSet();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.surfaceHigh,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '+ Set',
+                    style: TextStyle(
+                      color: p.accent,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
           if (ex.lastHint != null) ...[
             const SizedBox(height: 10),
@@ -337,7 +377,9 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
           ),
           const SizedBox(height: 14),
           _weightStepper(p, _c.currentSet.weight),
-          const SizedBox(height: 20),
+          const SizedBox(height: 10),
+          _noteChip(context, p, ex.name),
+          const SizedBox(height: 18),
           _FormCues(steps: ex.exercise.instructions),
         ],
       ),
@@ -383,6 +425,53 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _noteChip(BuildContext context, AppPalette p, String exerciseName) {
+    return ValueListenableBuilder<Map<String, String>>(
+      valueListenable: SessionStore.notes,
+      builder: (context, _, _) {
+        final note = SessionStore.noteFor(exerciseName);
+        return PressScale(
+          scale: 0.96,
+          onTap: () {
+            SettingsStore.hapticSelection();
+            showExerciseNoteSheet(context, exerciseName);
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: p.surfaceHigh,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.sticky_note_2_outlined,
+                  size: 14,
+                  color: note.isEmpty ? p.textMuted : p.accent,
+                ),
+                const SizedBox(width: 6),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 230),
+                  child: Text(
+                    note.isEmpty ? 'Add note' : note,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: note.isEmpty ? p.textMuted : p.textPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

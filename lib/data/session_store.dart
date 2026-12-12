@@ -125,6 +125,8 @@ class SessionStore {
 
   static final Map<String, int> _bestReps = {};
   static final Map<String, double> _bestWeight = {};
+  static final ValueNotifier<Map<String, String>> notes =
+      ValueNotifier<Map<String, String>>(const {});
 
   // Har din ka plan (key: yyyy-m-d). Missed days pehchanne ke liye.
   static final Map<String, List<String>> _plans = {};
@@ -135,6 +137,35 @@ class SessionStore {
 
   static Map<String, double> bestWeightSnapshot() =>
       Map<String, double>.from(_bestWeight);
+
+  static String noteFor(String name) => notes.value[name] ?? '';
+
+  static void setNote(String name, String text) {
+    final trimmed = text.trim();
+    final next = Map<String, String>.from(notes.value);
+    if (trimmed.isEmpty) {
+      next.remove(name);
+    } else {
+      next[name] = trimmed;
+    }
+    notes.value = Map<String, String>.unmodifiable(next);
+    onPersistNeeded?.call();
+  }
+
+  static List<({DateTime date, ExerciseDay entry, String effort})> historyFor(
+    String name,
+  ) {
+    final out = <({DateTime date, ExerciseDay entry, String effort})>[];
+    for (final r in history.value) {
+      for (final e in r.entries) {
+        if (e.name == name && e.doneSets > 0) {
+          out.add((date: r.date, entry: e, effort: r.effort));
+        }
+      }
+    }
+    out.sort((a, b) => a.date.compareTo(b.date));
+    return out;
+  }
 
   static ExerciseDay? lastEntryFor(String name) {
     for (final r in history.value) {
@@ -162,6 +193,7 @@ class SessionStore {
     required List<WorkoutRecord> savedHistory,
     required Map<String, int> savedBestReps,
     Map<String, double> savedBestWeight = const {},
+    Map<String, String> savedNotes = const {},
     required Map<String, List<String>> savedPlans,
   }) {
     _bestReps
@@ -170,6 +202,7 @@ class SessionStore {
     _bestWeight
       ..clear()
       ..addAll(savedBestWeight);
+    notes.value = Map<String, String>.unmodifiable(savedNotes);
     _plans
       ..clear()
       ..addAll(savedPlans);

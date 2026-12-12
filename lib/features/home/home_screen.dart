@@ -145,7 +145,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               _upNextCard(e),
-                              const SizedBox(height: 14),
                               _heroCard(e, hist, prof),
                               const SizedBox(height: 14),
                               _weekStrip(e, hist),
@@ -263,53 +262,100 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
     return Opacity(
       opacity: _seg(e, 0.05, 0.35),
-      child: GlassCard(
-        child: Row(
-          children: [
-            SizedBox(
-              width: 120,
-              height: 120,
-              child: CustomPaint(
-                painter: _RingPainter(
-                  progress: ratio * p0,
-                  color: p.accent,
-                  track: p.track,
-                ),
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '$goal%',
-                        style: TextStyle(
-                          color: p.textPrimary,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w900,
+      child: PressScale(
+        scale: 0.98,
+        onTap: () {
+          SettingsStore.hapticSelection();
+          _showWeeklyGoalSheet(context, prof);
+        },
+        child: GlassCard(
+          child: Row(
+            children: [
+              SizedBox(
+                width: 120,
+                height: 120,
+                child: CustomPaint(
+                  painter: _RingPainter(
+                    progress: ratio * p0,
+                    color: p.accent,
+                    track: p.track,
+                  ),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$goal%',
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                          ),
                         ),
-                      ),
-                      Text(
-                        'weekly goal',
-                        style: TextStyle(color: p.textMuted, fontSize: 11),
-                      ),
-                    ],
+                        Text(
+                          'weekly goal',
+                          style: TextStyle(color: p.textMuted, fontSize: 11),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _stat(p, 'Workouts', '${week.length} / $target'),
-                  const SizedBox(height: 14),
-                  _stat(p, 'Minutes', '$weekMinutes'),
-                ],
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _stat(p, 'Workouts', '${week.length} / $target'),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: p.surfaceHigh,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.tune_rounded, size: 12, color: p.accent),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Edit',
+                                style: TextStyle(
+                                  color: p.textMuted,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    _stat(p, 'Minutes', '$weekMinutes'),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  void _showWeeklyGoalSheet(BuildContext context, UserProfile prof) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => _WeeklyGoalSheet(initialTarget: prof.weeklyTarget),
     );
   }
 
@@ -846,4 +892,179 @@ class _RingPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _RingPainter old) =>
       old.progress != progress || old.color != color || old.track != track;
+}
+
+class _WeeklyGoalSheet extends StatefulWidget {
+  final int initialTarget;
+
+  const _WeeklyGoalSheet({required this.initialTarget});
+
+  @override
+  State<_WeeklyGoalSheet> createState() => _WeeklyGoalSheetState();
+}
+
+class _WeeklyGoalSheetState extends State<_WeeklyGoalSheet> {
+  late int _target = widget.initialTarget.clamp(1, 7);
+
+  String _paceHint(int days) {
+    if (days <= 2) return 'Light start — easy to stay consistent';
+    if (days <= 4) return 'Balanced habit — great for steady progress';
+    if (days <= 6) return 'High consistency — strong weekly momentum';
+    return 'Daily movement — stay active every day';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => Navigator.of(context).pop(),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 28,
+                  child: Center(
+                    child: Container(
+                      width: 44,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: p.textDim,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Weekly goal',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.surfaceHigh,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '$_target ${_target == 1 ? 'day' : 'days'} / wk',
+                      style: TextStyle(
+                        color: p.accent,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _paceHint(_target),
+                style: TextStyle(color: p.textMuted, fontSize: 12),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: p.surfaceHigh,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    for (var day = 1; day <= 7; day++) ...[
+                      if (day > 1) const SizedBox(width: 4),
+                      Expanded(
+                        child: PressScale(
+                          scale: 0.92,
+                          onTap: () {
+                            SettingsStore.hapticSelection();
+                            setState(() => _target = day);
+                            ProfileStore.profile.value = ProfileStore
+                                .profile
+                                .value
+                                .copyWith(weeklyTarget: day);
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            curve: Curves.easeOutCubic,
+                            height: 44,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: day <= _target
+                                  ? p.accent
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '$day',
+                              style: TextStyle(
+                                color: day <= _target
+                                    ? p.onAccent
+                                    : p.textMuted,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              PressScale(
+                scale: 0.97,
+                onTap: () {
+                  SettingsStore.hapticHeavy();
+                  Navigator.of(context).pop();
+                },
+                child: Container(
+                  height: 48,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: p.accent,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    'Done',
+                    style: TextStyle(
+                      color: p.onAccent,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
