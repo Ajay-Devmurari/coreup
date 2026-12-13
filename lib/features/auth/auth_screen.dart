@@ -4,13 +4,14 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../app/app_constants.dart';
 import '../../app/routes.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/press_scale.dart';
 import '../../data/auth_service.dart';
 import '../../data/auth_validator.dart';
 import '../../data/settings_store.dart';
 import 'auth_widgets.dart';
 import 'otp_verify_screen.dart';
+
+enum _AuthPage { signIn, signUp, forgot }
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -19,8 +20,7 @@ class AuthScreen extends StatefulWidget {
   State<AuthScreen> createState() => _AuthScreenState();
 }
 
-class _AuthScreenState extends State<AuthScreen>
-    with SingleTickerProviderStateMixin {
+class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _emailCtrl = TextEditingController();
   final TextEditingController _passCtrl = TextEditingController();
@@ -30,19 +30,26 @@ class _AuthScreenState extends State<AuthScreen>
 
   late final AnimationController _intro = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 950),
+    duration: const Duration(milliseconds: 780),
   )..forward();
 
-  bool _isSignUp = false;
-  bool _forgotMode = false;
+  final DepthPushController _depthCtrl = DepthPushController();
+
+  _AuthPage _page = _AuthPage.signIn;
   bool _googleLoading = false;
   ButtonPhase _phase = ButtonPhase.idle;
   int _shakeCount = 0;
+
+  bool get _isSignUp => _page == _AuthPage.signUp;
+  bool get _forgotMode => _page == _AuthPage.forgot;
 
   @override
   void initState() {
     super.initState();
     AuthService.currentUser.addListener(_onAuthChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) FocusScope.of(context).unfocus();
+    });
   }
 
   @override
@@ -50,6 +57,7 @@ class _AuthScreenState extends State<AuthScreen>
     dismissAuthToast();
     AuthService.currentUser.removeListener(_onAuthChanged);
     _intro.dispose();
+    _depthCtrl.dispose();
     _nameCtrl.dispose();
     _emailCtrl.dispose();
     _passCtrl.dispose();
@@ -57,6 +65,24 @@ class _AuthScreenState extends State<AuthScreen>
     _emailFocus.dispose();
     _passFocus.dispose();
     super.dispose();
+  }
+
+  void _openPage(_AuthPage target) {
+    if (target == _page) return;
+    FocusScope.of(context).unfocus();
+    SettingsStore.hapticSelection();
+    dismissAuthToast();
+
+    final forward = target != _AuthPage.signIn;
+    _depthCtrl.trigger(
+      forward: forward,
+      applyChange: () {
+        if (!mounted) return;
+        setState(() => _page = target);
+        _intro.duration = const Duration(milliseconds: 580);
+        _intro.forward(from: 0);
+      },
+    );
   }
 
   void _onAuthChanged() {
@@ -74,14 +100,13 @@ class _AuthScreenState extends State<AuthScreen>
     Navigator.of(context).pushNamedAndRemoveUntil(target, (_) => false);
   }
 
-  void _fail(String msg, {bool unconfirmed = false, FocusNode? focus}) {
+  void _fail(String msg, {bool unconfirmed = false}) {
     SettingsStore.hapticMedium();
     setState(() {
       _phase = ButtonPhase.idle;
       _googleLoading = false;
       _shakeCount += 1;
     });
-    focus?.requestFocus();
     showAuthToast(
       context,
       message: msg,
@@ -96,16 +121,15 @@ class _AuthScreenState extends State<AuthScreen>
     final email = _emailCtrl.text.trim().toLowerCase();
     final pass = _passCtrl.text;
 
-    final nameErr =
-        _isSignUp && !_forgotMode ? AuthValidator.validateName(name) : null;
+    final nameErr = _isSignUp ? AuthValidator.validateName(name) : null;
     if (nameErr != null) {
-      _fail(nameErr, focus: _nameFocus);
+      _fail(nameErr);
       return;
     }
 
     final emailErr = AuthValidator.validateEmail(email);
     if (emailErr != null) {
-      _fail(emailErr, focus: _emailFocus);
+      _fail(emailErr);
       return;
     }
 
@@ -113,7 +137,7 @@ class _AuthScreenState extends State<AuthScreen>
         ? AuthValidator.validatePassword(pass, isSignUp: _isSignUp)
         : null;
     if (passErr != null) {
-      _fail(passErr, focus: _passFocus);
+      _fail(passErr);
       return;
     }
 
@@ -126,7 +150,7 @@ class _AuthScreenState extends State<AuthScreen>
       final domainErr = await AuthValidator.verifyEmailDomain(email);
       if (!mounted) return;
       if (domainErr != null) {
-        _fail(domainErr, focus: _emailFocus);
+        _fail(domainErr);
         return;
       }
     }
@@ -181,7 +205,7 @@ class _AuthScreenState extends State<AuthScreen>
     final email = _emailCtrl.text.trim().toLowerCase();
     final emailErr = AuthValidator.validateEmail(email);
     if (emailErr != null) {
-      _fail(emailErr, focus: _emailFocus);
+      _fail(emailErr);
       return;
     }
     SettingsStore.hapticSelection();
@@ -189,7 +213,7 @@ class _AuthScreenState extends State<AuthScreen>
     final domainErr = await AuthValidator.verifyEmailDomain(email);
     if (!mounted) return;
     if (domainErr != null) {
-      _fail(domainErr, focus: _emailFocus);
+      _fail(domainErr);
       return;
     }
     final res = await AuthService.resendEmailOtp(
@@ -207,29 +231,21 @@ class _AuthScreenState extends State<AuthScreen>
 
   void _openOtp(String email, OtpType type) {
     dismissAuthToast();
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 380),
-        pageBuilder: (_, _, _) => OtpVerifyScreen(email: email, type: type),
-        transitionsBuilder: (_, anim, _, child) {
-          final c = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
-          return FadeTransition(
-            opacity: c,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0.08, 0),
-                end: Offset.zero,
-              ).animate(c),
-              child: child,
-            ),
-          );
-        },
+    FocusScope.of(context).unfocus();
+    Navigator.of(context)
+        .push(
+      MinimalDepthRoute<void>(
+        builder: (_) => OtpVerifyScreen(email: email, type: type),
       ),
-    );
+    )
+        .then((_) {
+      if (mounted) FocusManager.instance.primaryFocus?.unfocus();
+    });
   }
 
   Future<void> _googleSignIn() async {
     if (_googleLoading || _phase != ButtonPhase.idle) return;
+    FocusScope.of(context).unfocus();
     dismissAuthToast();
     SettingsStore.hapticSelection();
     setState(() => _googleLoading = true);
@@ -247,27 +263,16 @@ class _AuthScreenState extends State<AuthScreen>
     _fail(res.error ?? 'Google sign-in failed.');
   }
 
-  void _skipOffline() {
-    SettingsStore.hapticSelection();
-    final wasGuest = SettingsStore.guestMode.value;
-    AuthService.continueAsGuest();
-    if (wasGuest && Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
-      return;
-    }
-    _enterApp();
-  }
-
   Widget _stagger(double start, double end, Widget child) {
     final curve = CurvedAnimation(
       parent: _intro,
-      curve: Interval(start, end, curve: Curves.easeOutCubic),
+      curve: Interval(start, end, curve: const Cubic(0.22, 1.0, 0.36, 1.0)),
     );
     return FadeTransition(
       opacity: curve,
       child: SlideTransition(
         position: Tween<Offset>(
-          begin: const Offset(0, 0.08),
+          begin: const Offset(0, 0.10),
           end: Offset.zero,
         ).animate(curve),
         child: child,
@@ -279,27 +284,52 @@ class _AuthScreenState extends State<AuthScreen>
   Widget build(BuildContext context) {
     final p = context.pal;
 
-    return Scaffold(
-      body: AnimatedAuthBackdrop(
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(22, 20, 22, 28),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
+    return PopScope(
+      canPop: _page == _AuthPage.signIn,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _page != _AuthPage.signIn) {
+          _openPage(_AuthPage.signIn);
+        }
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: DepthPushLayer(
+          controller: _depthCtrl,
+          child: Scaffold(
+            body: AnimatedAuthBackdrop(
+              child: SafeArea(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _stagger(0.0, 0.35, _brandHeader(p)),
-                    const SizedBox(height: 22),
-                    _stagger(0.15, 0.50, _modeBar(p)),
-                    const SizedBox(height: 16),
-                    _stagger(0.28, 0.72, _formCard(p)),
-                    const SizedBox(height: 18),
-                    _stagger(0.45, 0.85, _googleCard(p)),
-                    const SizedBox(height: 14),
-                    _stagger(0.60, 1.0, _guestRow(p)),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 12, 22, 0),
+                      child: _topBar(p),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 420),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _stagger(0.0, 0.42, _headline(p)),
+                                const SizedBox(height: 28),
+                                _stagger(0.14, 0.68, _formBody(p)),
+                                if (!_forgotMode) ...[
+                                  const SizedBox(height: 22),
+                                  _stagger(0.32, 0.85, _googleSection(p)),
+                                ],
+                                const SizedBox(height: 24),
+                                _stagger(0.46, 1.0, _bottomSwitch(p)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -310,313 +340,221 @@ class _AuthScreenState extends State<AuthScreen>
     );
   }
 
-  Widget _brandHeader(AppPalette p) {
-    final headline = _forgotMode
-        ? 'Reset password'
-        : (_isSignUp ? 'Create account' : 'Welcome back');
-    final sub = _forgotMode
-        ? 'Enter your email and we will send a 6-digit recovery OTP.'
-        : (_isSignUp
-            ? 'Start free at home — sync your routines & progress.'
-            : 'Sign in to continue your home workout streak.');
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-          decoration: BoxDecoration(
-            color: p.surfaceHigh,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: p.track),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.fitness_center_rounded, size: 14, color: p.accent),
-              const SizedBox(width: 6),
-              Text(
-                AppConstants.appName,
-                style: TextStyle(
+  Widget _topBar(AppPalette p) {
+    return SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          if (_page != _AuthPage.signIn)
+            PressScale(
+              scale: 0.92,
+              onTap: () => _openPage(_AuthPage.signIn),
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: p.surfaceHigh,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: p.track),
+                ),
+                child: Icon(
+                  Icons.arrow_back_rounded,
                   color: p.textPrimary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
+                  size: 19,
                 ),
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 240),
-          switchInCurve: Curves.easeOutCubic,
-          child: Align(
-            key: ValueKey<String>(headline),
-            alignment: Alignment.centerLeft,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            )
+          else
+            Row(
               children: [
+                Icon(Icons.fitness_center_rounded, size: 17, color: p.accent),
+                const SizedBox(width: 7),
                 Text(
-                  headline,
+                  AppConstants.appName,
                   style: TextStyle(
                     color: p.textPrimary,
-                    fontSize: 30,
+                    fontSize: 15,
                     fontWeight: FontWeight.w900,
-                    letterSpacing: -0.5,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  sub,
-                  style: TextStyle(
-                    color: p.textMuted,
-                    fontSize: 13,
-                    height: 1.4,
+                    letterSpacing: -0.2,
                   ),
                 ),
               ],
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _headline(AppPalette p) {
+    final title = switch (_page) {
+      _AuthPage.signIn => 'Welcome back.',
+      _AuthPage.signUp => 'Create account.',
+      _AuthPage.forgot => 'Reset password.',
+    };
+    final sub = switch (_page) {
+      _AuthPage.signIn => 'Sign in to continue your home workout streak.',
+      _AuthPage.signUp => 'Start free at home — keep your workouts synced.',
+      _AuthPage.forgot => 'Enter your email and we will send a 6-digit OTP.',
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ClipRect(
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.9),
+              end: Offset.zero,
+            ).animate(CurvedAnimation(
+              parent: _intro,
+              curve: const Interval(
+                0.0,
+                0.55,
+                curve: Cubic(0.22, 1.0, 0.36, 1.0),
+              ),
+            )),
+            child: Text(
+              title,
+              style: TextStyle(
+                color: p.textPrimary,
+                fontSize: 34,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.8,
+                height: 1.08,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          sub,
+          style: TextStyle(
+            color: p.textMuted,
+            fontSize: 14,
+            height: 1.4,
           ),
         ),
       ],
     );
   }
 
-  Widget _modeBar(AppPalette p) {
-    if (_forgotMode) {
-      return PressScale(
-        scale: 0.95,
-        onTap: () {
-          SettingsStore.hapticSelection();
-          dismissAuthToast();
-          setState(() => _forgotMode = false);
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: p.surfaceHigh,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.arrow_back_rounded, size: 15, color: p.accent),
-              const SizedBox(width: 6),
-              Text(
-                'Back to Sign in',
-                style: TextStyle(
-                  color: p.textPrimary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      height: 46,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: p.surfaceHigh,
-        borderRadius: BorderRadius.circular(15),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final w = constraints.maxWidth / 2;
-          return Stack(
-            children: [
-              AnimatedAlign(
-                duration: const Duration(milliseconds: 260),
-                curve: Curves.easeOutCubic,
-                alignment: _isSignUp
-                    ? Alignment.centerRight
-                    : Alignment.centerLeft,
-                child: Container(
-                  width: w,
-                  height: double.infinity,
-                  decoration: BoxDecoration(
-                    color: p.accent,
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                ),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        if (!_isSignUp) return;
-                        SettingsStore.hapticSelection();
-                        dismissAuthToast();
-                        setState(() => _isSignUp = false);
-                      },
-                      child: Center(
-                        child: Text(
-                          'Sign in',
-                          style: TextStyle(
-                            color: !_isSignUp ? p.onAccent : p.textMuted,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        if (_isSignUp) return;
-                        SettingsStore.hapticSelection();
-                        dismissAuthToast();
-                        setState(() => _isSignUp = true);
-                      },
-                      child: Center(
-                        child: Text(
-                          'Create account',
-                          style: TextStyle(
-                            color: _isSignUp ? p.onAccent : p.textMuted,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _formCard(AppPalette p) {
-    final cta = _forgotMode
-        ? 'Send OTP code'
-        : (_isSignUp ? 'Create account & send OTP' : 'Sign in');
+  Widget _formBody(AppPalette p) {
+    final cta = switch (_page) {
+      _AuthPage.signIn => 'Sign in',
+      _AuthPage.signUp => 'Create account',
+      _AuthPage.forgot => 'Send 6-digit code',
+    };
 
     return ShakeBox(
       trigger: _shakeCount,
-      child: GlassCard(
-        radius: 24,
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AnimatedSize(
-              duration: const Duration(milliseconds: 240),
-              curve: Curves.easeOutCubic,
-              child: _isSignUp && !_forgotMode
-                  ? Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: AnimatedAuthField(
-                        controller: _nameCtrl,
-                        focusNode: _nameFocus,
-                        hint: 'Your name (e.g. Raj)',
-                        icon: Icons.person_outline_rounded,
-                        autofillHints: const [AutofillHints.name],
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_isSignUp) ...[
             AnimatedAuthField(
-              controller: _emailCtrl,
-              focusNode: _emailFocus,
-              hint: 'Email address',
-              icon: Icons.mail_outline_rounded,
-              keyboardType: TextInputType.emailAddress,
-              textInputAction:
-                  _forgotMode ? TextInputAction.done : TextInputAction.next,
-              autofillHints: const [AutofillHints.email],
-              onSubmitted: _forgotMode ? (_) => _submit() : null,
+              controller: _nameCtrl,
+              focusNode: _nameFocus,
+              hint: 'Full name',
+              icon: Icons.person_outline_rounded,
+              autofillHints: const [AutofillHints.name],
             ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 240),
-              curve: Curves.easeOutCubic,
-              child: !_forgotMode
-                  ? Column(
-                      children: [
-                        const SizedBox(height: 12),
-                        AnimatedAuthField(
-                          controller: _passCtrl,
-                          focusNode: _passFocus,
-                          hint: _isSignUp
-                              ? 'Password (6+ chars, A-z & 0-9)'
-                              : 'Password',
-                          icon: Icons.lock_outline_rounded,
-                          isPassword: true,
-                          textInputAction: TextInputAction.done,
-                          autofillHints: const [AutofillHints.password],
-                          onChanged: _isSignUp ? (_) => setState(() {}) : null,
-                          onSubmitted: (_) => _submit(),
-                        ),
-                        if (_isSignUp)
-                          PasswordStrengthBar(password: _passCtrl.text),
-                      ],
-                    )
-                  : const SizedBox.shrink(),
+            const SizedBox(height: 12),
+          ],
+          AnimatedAuthField(
+            controller: _emailCtrl,
+            focusNode: _emailFocus,
+            hint: 'Email address',
+            icon: Icons.mail_outline_rounded,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction:
+                _forgotMode ? TextInputAction.done : TextInputAction.next,
+            autofillHints: const [AutofillHints.email],
+            onSubmitted: _forgotMode ? (_) => _submit() : null,
+          ),
+          if (!_forgotMode) ...[
+            const SizedBox(height: 12),
+            AnimatedAuthField(
+              controller: _passCtrl,
+              focusNode: _passFocus,
+              hint: _isSignUp
+                  ? 'Password (6+ chars, A-z & 0-9)'
+                  : 'Password',
+              icon: Icons.lock_outline_rounded,
+              isPassword: true,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.password],
+              onChanged: _isSignUp ? (_) => setState(() {}) : null,
+              onSubmitted: (_) => _submit(),
             ),
-            if (!_isSignUp && !_forgotMode)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () {
-                    SettingsStore.hapticSelection();
-                    dismissAuthToast();
-                    setState(() => _forgotMode = true);
-                  },
+            if (_isSignUp) PasswordStrengthBar(password: _passCtrl.text),
+          ],
+          if (_page == _AuthPage.signIn) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: PressScale(
+                scale: 0.95,
+                onTap: () => _openPage(_AuthPage.forgot),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 6,
+                  ),
                   child: Text(
                     'Forgot password?',
                     style: TextStyle(
-                      color: p.accent,
-                      fontSize: 12,
+                      color: p.textMuted,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
-              )
-            else
-              const SizedBox(height: 14),
-            MorphActionButton(
-              label: cta,
-              phase: _phase,
-              onTap: _submit,
+              ),
             ),
-          ],
-        ),
+            const SizedBox(height: 14),
+          ] else
+            const SizedBox(height: 20),
+          MorphActionButton(
+            label: cta,
+            phase: _phase,
+            onTap: _submit,
+          ),
+        ],
       ),
     );
   }
 
-  Widget _googleCard(AppPalette p) {
+  Widget _googleSection(AppPalette p) {
     return Column(
       children: [
         Row(
           children: [
             Expanded(child: Divider(color: p.track)),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               child: Text(
                 'or',
-                style: TextStyle(color: p.textMuted, fontSize: 12),
+                style: TextStyle(
+                  color: p.textDim,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             Expanded(child: Divider(color: p.track)),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         PressScale(
           scale: 0.97,
           onTap: _googleLoading ? null : _googleSignIn,
-          child: GlassCard(
-            radius: 18,
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+          child: Container(
+            height: 52,
+            decoration: BoxDecoration(
+              color: p.surfaceHigh.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: p.track),
+            ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -637,7 +575,7 @@ class _AuthScreenState extends State<AuthScreen>
                   style: TextStyle(
                     color: p.textPrimary,
                     fontSize: 14,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
@@ -648,20 +586,42 @@ class _AuthScreenState extends State<AuthScreen>
     );
   }
 
-  Widget _guestRow(AppPalette p) {
+  Widget _bottomSwitch(AppPalette p) {
+    if (_forgotMode) return const SizedBox.shrink();
+
+    final prompt = _isSignUp ? 'Already have an account?' : 'New to CoreUp?';
+    final action = _isSignUp ? 'Sign in' : 'Create account';
+    final target = _isSignUp ? _AuthPage.signIn : _AuthPage.signUp;
+
     return Center(
       child: PressScale(
-        scale: 0.95,
-        onTap: _skipOffline,
+        scale: 0.96,
+        onTap: () => _openPage(target),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Text(
-            'Continue offline without account',
-            style: TextStyle(
-              color: p.textMuted,
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-            ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                prompt,
+                style: TextStyle(
+                  color: p.textMuted,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                action,
+                style: TextStyle(
+                  color: p.accent,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(width: 3),
+              Icon(Icons.arrow_forward_rounded, size: 15, color: p.accent),
+            ],
           ),
         ),
       ),

@@ -43,6 +43,7 @@ dependencies:
   timezone: ^0.11.2
   supabase_flutter: ^2.18.4
   google_sign_in: ^7.2.0
+  iconsax_plus: ^1.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

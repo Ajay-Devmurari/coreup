@@ -6,8 +6,11 @@ import 'package:lottie/lottie.dart';
 import '../../app/app_constants.dart';
 import '../../app/routes.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/auth_service.dart';
 import '../../data/settings_store.dart';
 import '../../core/widgets/primary_button.dart';
+import '../auth/auth_screen.dart';
+import '../auth/auth_widgets.dart';
 
 // ---------------------------------------------------------------------------
 // Data
@@ -98,7 +101,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   void _finish() {
     SettingsStore.onboardingDone.value = true;
-    Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+    if (AuthService.isSignedIn) {
+      Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+      return;
+    }
+    Navigator.of(context).pushReplacement(
+      MinimalDepthRoute<void>(builder: (_) => const AuthScreen()),
+    );
   }
 
   void _next() {
@@ -262,9 +271,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
             final m = Matrix4.identity()
               ..setEntry(3, 2, 0.001)
-              ..translate(-delta * 50, 0.0)
+              ..translateByDouble(-delta * 50, 0.0, 0.0, 1.0)
               ..rotateY(-delta * 0.4)
-              ..scale(1 - dist * 0.08, 1 - dist * 0.08);
+              ..scaleByDouble(1 - dist * 0.08, 1 - dist * 0.08, 1.0, 1.0);
 
             return Opacity(
               opacity: 1 - dist * 0.6,

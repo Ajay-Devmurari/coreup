@@ -38,13 +38,9 @@ class _SplashScreenState extends State<SplashScreen>
 
     Future.delayed(const Duration(milliseconds: 3600), () {
       if (!mounted) return;
-      final hasAccess =
-          AuthService.isSignedIn || SettingsStore.guestMode.value;
-      final next = !hasAccess
-          ? AppRoutes.auth
-          : (SettingsStore.onboardingDone.value
-                ? AppRoutes.home
-                : AppRoutes.onboarding);
+      final next = !SettingsStore.onboardingDone.value
+          ? AppRoutes.onboarding
+          : (AuthService.isSignedIn ? AppRoutes.home : AppRoutes.auth);
       Navigator.of(context).pushReplacementNamed(next);
     });
   }

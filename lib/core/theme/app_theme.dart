@@ -62,20 +62,20 @@ class AppPalette extends ThemeExtension<AppPalette> {
     orb: Color(0xFFE4E8EE),
   );
 
-  // Light: warm gray background, white cards, halka contrast
+  // Light: soft mist background, pure white cards, aur visible studio depth orb
   static const AppPalette light = AppPalette(
-    background: Color(0xFFF4F5F7),
+    background: Color(0xFFECEDF1),
     surface: Color(0xFFFFFFFF),
-    surfaceHigh: Color(0xFFEDEFF2),
+    surfaceHigh: Color(0xFFE3E5EB),
     accent: Color(0xFF14171C),
     accentDeep: Color(0xFF444B56),
     onAccent: Color(0xFFFFFFFF),
     textPrimary: Color(0xFF14171C),
     textMuted: Color(0xFF6B7380),
     textDim: Color(0xFFA3AAB5),
-    glass: Color(0xCCFFFFFF),
-    track: Color(0x0F000000),
-    orb: Color(0xFF9AA4B2),
+    glass: Color(0xD8FFFFFF),
+    track: Color(0x11000000),
+    orb: Color(0xFF7B8799),
   );
 
   @override

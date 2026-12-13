@@ -153,7 +153,7 @@ class DayDetailScreen extends StatelessWidget {
       body: SafeArea(
         child: ValueListenableBuilder<List<WorkoutRecord>>(
           valueListenable: SessionStore.history,
-          builder: (context, _, __) {
+          builder: (context, _, _) {
             final records = SessionStore.recordsOn(day);
             final totals = SessionStore.dayTotals(day);
             final planned = SessionStore.plannedOn(day);
@@ -464,7 +464,7 @@ class ExerciseDayScreen extends StatelessWidget {
       body: SafeArea(
         child: ValueListenableBuilder<List<WorkoutRecord>>(
           valueListenable: SessionStore.history,
-          builder: (context, _, __) {
+          builder: (context, _, _) {
             final sessions = SessionStore.exerciseOn(day, name);
             final sets = sessions.fold<int>(0, (a, s) => a + s.$2.doneSets);
             final reps = sessions.fold<int>(0, (a, s) => a + s.$2.reps);

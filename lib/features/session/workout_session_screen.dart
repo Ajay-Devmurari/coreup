@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -81,15 +80,19 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 500),
-        pageBuilder: (_, __, ___) =>
+        pageBuilder: (_, _, _) =>
             WorkoutSummaryScreen(record: record, planned: widget.plan),
-        transitionsBuilder: (_, anim, __, child) =>
+        transitionsBuilder: (_, anim, _, child) =>
             FadeTransition(opacity: anim, child: child),
       ),
     );
   }
 
   Future<void> _confirmEnd() async {
+    if (!_c.started && _c.doneSets == 0) {
+      Navigator.of(context).pop();
+      return;
+    }
     final p = context.pal;
 
     final end = await showDialog<bool>(
@@ -167,24 +170,70 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
   }
 
   Widget _topBar(AppPalette p) {
+    final waitingStart = !_c.started;
+    final badgeText = waitingStart
+        ? 'READY'
+        : (_c.paused ? 'PAUSED' : null);
+
     return Row(
       children: [
         _RoundIcon(icon: Icons.close_rounded, onTap: _confirmEnd),
         Expanded(
           child: Center(
-            child: Text(
-              mmss(_c.elapsedSeconds),
-              style: TextStyle(
-                color: p.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                fontFeatures: const [FontFeature.tabularFigures()],
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: waitingStart || _c.paused
+                      ? p.track
+                      : p.accent.withValues(alpha: 0.22),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: waitingStart || _c.paused ? p.textDim : p.accent,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    mmss(_c.elapsedSeconds),
+                    style: TextStyle(
+                      color: waitingStart ? p.textMuted : p.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  if (badgeText != null) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      badgeText,
+                      style: TextStyle(
+                        color: p.textMuted,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
         ),
         _RoundIcon(
-          icon: _c.paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+          icon: waitingStart || _c.paused
+              ? Icons.play_arrow_rounded
+              : Icons.pause_rounded,
           onTap: _c.togglePause,
         ),
       ],
@@ -542,15 +591,24 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
   }
 
   Widget _bottom() {
-    if (_c.paused) {
-      return _PressButton(
+    Widget child;
+    if (!_c.started) {
+      child = _PressButton(
+        key: const ValueKey('btn-start'),
+        label: 'Start workout',
+        icon: Icons.play_arrow_rounded,
+        onTap: _c.startSession,
+      );
+    } else if (_c.paused) {
+      child = _PressButton(
+        key: const ValueKey('btn-resume'),
         label: 'Resume',
         icon: Icons.play_arrow_rounded,
         onTap: _c.togglePause,
       );
-    }
-    if (_c.resting) {
-      return Row(
+    } else if (_c.resting) {
+      child = Row(
+        key: const ValueKey('btn-rest'),
         children: [
           Expanded(
             child: _PressButton(
@@ -570,11 +628,20 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
           ),
         ],
       );
+    } else {
+      child = _PressButton(
+        key: const ValueKey('btn-done'),
+        label: 'Set done',
+        icon: Icons.check_rounded,
+        onTap: _c.completeSet,
+      );
     }
-    return _PressButton(
-      label: 'Set done',
-      icon: Icons.check_rounded,
-      onTap: _c.completeSet,
+
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: child,
     );
   }
 }
@@ -610,6 +677,7 @@ class _PressButton extends StatefulWidget {
   final bool secondary;
 
   const _PressButton({
+    super.key,
     required this.label,
     required this.onTap,
     this.icon,

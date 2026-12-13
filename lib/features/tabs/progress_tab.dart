@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/fade_slide_in.dart';
@@ -11,7 +13,6 @@ import '../../data/session_models.dart';
 import '../../data/session_store.dart';
 import '../../data/settings_store.dart';
 import '../history/day_detail_screen.dart';
-import 'body_metrics_card.dart';
 
 enum _ChartMetric { reps, minutes }
 
@@ -92,36 +93,31 @@ class _ProgressTabState extends State<ProgressTab> {
                 delay: const Duration(milliseconds: 180),
                 child: _muscleBalanceCard(p, hist),
               ),
-              const SizedBox(height: 16),
-              const FadeSlideIn(
-                delay: Duration(milliseconds: 220),
-                child: BodyMetricsCard(),
-              ),
               const SizedBox(height: 22),
               FadeSlideIn(
-                delay: const Duration(milliseconds: 250),
-                child: _sectionTitle(p, 'Personal records', bests.length),
+                delay: const Duration(milliseconds: 220),
+                child: _sectionTitle(p, 'Personal records'),
               ),
               const SizedBox(height: 10),
               FadeSlideIn(
-                delay: const Duration(milliseconds: 280),
+                delay: const Duration(milliseconds: 250),
                 child: _prsCard(p, bests, bestWeights),
               ),
               const SizedBox(height: 22),
               FadeSlideIn(
-                delay: const Duration(milliseconds: 310),
-                child: _sectionTitle(p, 'Recent workouts', hist.length),
+                delay: const Duration(milliseconds: 280),
+                child: _sectionTitle(p, 'Recent workouts'),
               ),
               const SizedBox(height: 10),
               if (hist.isEmpty)
                 FadeSlideIn(
-                  delay: const Duration(milliseconds: 340),
+                  delay: const Duration(milliseconds: 310),
                   child: _emptyHistory(p),
                 )
               else
                 for (var i = 0; i < hist.length && i < 15; i++)
                   FadeSlideIn(
-                    delay: Duration(milliseconds: 340 + i * 35),
+                    delay: Duration(milliseconds: 310 + i * 35),
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: _historyRow(context, p, hist[i]),
@@ -155,10 +151,15 @@ class _ProgressTabState extends State<ProgressTab> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Icons.local_fire_department_rounded,
+                IconsaxPlusBold.flash_1,
                 size: 16,
                 color: p.accent,
-              ),
+              ).animate(onPlay: (c) => c.repeat(reverse: true)).scale(
+                    begin: const Offset(0.95, 0.95),
+                    end: const Offset(1.08, 1.08),
+                    duration: 1400.ms,
+                    curve: Curves.easeInOut,
+                  ),
               const SizedBox(width: 6),
               Text(
                 '$streak day streak',
@@ -592,29 +593,15 @@ class _ProgressTabState extends State<ProgressTab> {
     );
   }
 
-  Widget _sectionTitle(AppPalette p, String title, int count) {
-    return Row(
-      children: [
-        Text(
-          title.toUpperCase(),
-          style: TextStyle(
-            color: p.textMuted,
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.2,
-          ),
-        ),
-        const Spacer(),
-        if (count > 0)
-          Text(
-            '$count',
-            style: TextStyle(
-              color: p.textMuted,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-      ],
+  Widget _sectionTitle(AppPalette p, String title) {
+    return Text(
+      title.toUpperCase(),
+      style: TextStyle(
+        color: p.textMuted,
+        fontSize: 11,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1.2,
+      ),
     );
   }
 
@@ -663,10 +650,15 @@ class _ProgressTabState extends State<ProgressTab> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(
-                    Icons.emoji_events_rounded,
+                    IconsaxPlusBold.cup,
                     size: 16,
                     color: p.accent,
-                  ),
+                  ).animate().scale(
+                        begin: const Offset(0.75, 0.75),
+                        end: const Offset(1, 1),
+                        duration: 420.ms,
+                        curve: Curves.easeOutBack,
+                      ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(

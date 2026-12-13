@@ -43,11 +43,16 @@ class LocalStore {
   static const String _kRoutinesDoneDate = 'coreup.routinesDoneDate';
   static const String _kRoutinesDoneIds = 'coreup.routinesDoneIds';
   static const String _kBodyLog = 'coreup.bodyLog';
+  static const String _kLastSyncedUid = 'coreup.lastSyncedUid';
+  static const String _kLastLocalEditAt = 'coreup.lastLocalEditAt';
+  static const String _kLastCloudSyncAt = 'coreup.lastCloudSyncAt';
 
   static SharedPreferences? _prefs;
   static bool _listenersAttached = false;
+  static bool _applyingSync = false;
   static bool isReady = false;
   static String? initError;
+  static VoidCallback? onLocalMutation;
 
   static Future<void> init() async {
     if (isReady && _prefs != null) return;
@@ -81,8 +86,45 @@ class LocalStore {
   @visibleForTesting
   static void resetForTest() {
     _prefs = null;
+    _applyingSync = false;
     isReady = false;
     initError = null;
+    onLocalMutation = null;
+  }
+
+  static String? get lastSyncedUid => _prefs?.getString(_kLastSyncedUid);
+
+  static void setLastSyncedUid(String? uid) {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    if (uid == null || uid.isEmpty) {
+      prefs.remove(_kLastSyncedUid);
+    } else {
+      prefs.setString(_kLastSyncedUid, uid);
+    }
+  }
+
+  static DateTime? get lastLocalEditAt {
+    final raw = _prefs?.getString(_kLastLocalEditAt);
+    return raw == null ? null : DateTime.tryParse(raw)?.toUtc();
+  }
+
+  static DateTime? get lastCloudSyncAt {
+    final raw = _prefs?.getString(_kLastCloudSyncAt);
+    return raw == null ? null : DateTime.tryParse(raw)?.toUtc();
+  }
+
+  static void setLastCloudSyncAt(DateTime dt) {
+    _prefs?.setString(_kLastCloudSyncAt, dt.toUtc().toIso8601String());
+  }
+
+  static void _markLocalMutation() {
+    if (_applyingSync) return;
+    _prefs?.setString(
+      _kLastLocalEditAt,
+      DateTime.now().toUtc().toIso8601String(),
+    );
+    onLocalMutation?.call();
   }
 
   static void _restoreTheme(SharedPreferences prefs) {
@@ -327,34 +369,42 @@ class LocalStore {
         _kTheme,
         AppThemeController.mode.value == ThemeMode.light ? 'light' : 'dark',
       );
+      _markLocalMutation();
     });
 
     SettingsStore.restSeconds.addListener(() {
       _prefs?.setInt(_kRestSeconds, SettingsStore.restSeconds.value);
+      _markLocalMutation();
     });
 
     SettingsStore.haptics.addListener(() {
       _prefs?.setBool(_kHaptics, SettingsStore.haptics.value);
+      _markLocalMutation();
     });
 
     SettingsStore.soundEnabled.addListener(() {
       _prefs?.setBool(_kSoundEnabled, SettingsStore.soundEnabled.value);
+      _markLocalMutation();
     });
 
     SettingsStore.reminderEnabled.addListener(() {
       _prefs?.setBool(_kReminderEnabled, SettingsStore.reminderEnabled.value);
+      _markLocalMutation();
     });
 
     SettingsStore.reminderHour.addListener(() {
       _prefs?.setInt(_kReminderHour, SettingsStore.reminderHour.value);
+      _markLocalMutation();
     });
 
     SettingsStore.reminderMinute.addListener(() {
       _prefs?.setInt(_kReminderMinute, SettingsStore.reminderMinute.value);
+      _markLocalMutation();
     });
 
     SettingsStore.use24Hour.addListener(() {
       _prefs?.setBool(_kUse24Hour, SettingsStore.use24Hour.value);
+      _markLocalMutation();
     });
 
     SettingsStore.onboardingDone.addListener(() {
@@ -370,6 +420,7 @@ class LocalStore {
         _kProfile,
         jsonEncode(ProfileStore.profile.value.toJson()),
       );
+      _markLocalMutation();
     });
 
     ExerciseStore.favorites.addListener(() {
@@ -377,6 +428,7 @@ class LocalStore {
         _kFavorites,
         ExerciseStore.favorites.value.toList(),
       );
+      _markLocalMutation();
     });
 
     ExerciseStore.todayPlan.addListener(() {
@@ -385,6 +437,7 @@ class LocalStore {
         _kTodayPlan,
         ExerciseStore.todayPlan.value.toList(),
       );
+      _markLocalMutation();
     });
   }
 
@@ -400,6 +453,43 @@ class LocalStore {
     prefs.setString(_kBestWeight, jsonEncode(SessionStore.bestWeightSnapshot()));
     prefs.setString(_kNotes, jsonEncode(SessionStore.notes.value));
     prefs.setString(_kPlans, jsonEncode(SessionStore.plansSnapshot()));
+    _markLocalMutation();
+  }
+
+  /// Cloud sync aur export ke liye core data payload.
+  static Map<String, dynamic> exportSyncPayload() {
+    return {
+      'version': 1,
+      'updatedAt':
+          (lastLocalEditAt ?? DateTime.now().toUtc()).toIso8601String(),
+      'profile': ProfileStore.profile.value.toJson(),
+      'settings': {
+        'theme': AppThemeController.mode.value == ThemeMode.light
+            ? 'light'
+            : 'dark',
+        'restSeconds': SettingsStore.restSeconds.value,
+        'haptics': SettingsStore.haptics.value,
+        'soundEnabled': SettingsStore.soundEnabled.value,
+        'reminderEnabled': SettingsStore.reminderEnabled.value,
+        'reminderHour': SettingsStore.reminderHour.value,
+        'reminderMinute': SettingsStore.reminderMinute.value,
+        'use24Hour': SettingsStore.use24Hour.value,
+      },
+      'history': SessionStore.history.value.map((r) => r.toJson()).toList(),
+      'bestReps': SessionStore.bestSnapshot(),
+      'bestWeight': SessionStore.bestWeightSnapshot(),
+      'notes': SessionStore.notes.value,
+      'plans': SessionStore.plansSnapshot(),
+      'routines': RoutineStore.routines.value.map((r) => r.toJson()).toList(),
+      'routinesDoneDate': RoutineStore.doneDate,
+      'routinesDoneIds': RoutineStore.completedToday.value.toList(),
+      'bodyLog': BodyStore.entries.value.map((e) => e.toJson()).toList(),
+      'favorites': ExerciseStore.favorites.value.toList(),
+      'todayPlan': ExerciseStore.todayPlan.value.toList(),
+      'todayPlanDate': SessionStore.todayKey(),
+      'bonusDate': DailyChallengeStore.doneDate,
+      'bonusTotal': DailyChallengeStore.totalCompleted.value,
+    };
   }
 
   /// Complete JSON backup string banata hai (Export / Restore ke liye).
@@ -420,14 +510,86 @@ class LocalStore {
     return const JsonEncoder.withIndent('  ').convert(data);
   }
 
+  /// Cloud snapshot ko local stores par bina echo-push trigger kiye apply karta hai.
+  static void applySyncPayload(
+    Map<String, dynamic> root, {
+    DateTime? syncedAt,
+  }) {
+    _applyingSync = true;
+    try {
+      _applyPayloadMap(root, includeSettingsAndToday: true);
+      if (syncedAt != null) {
+        setLastCloudSyncAt(syncedAt);
+      }
+    } finally {
+      _applyingSync = false;
+    }
+  }
+
+  /// Account switch par pichhle user ka workout data clean karta hai.
+  static void clearUserDataForAccountSwitch() {
+    _applyingSync = true;
+    try {
+      SessionStore.clearHistory();
+      SessionStore.restore(
+        savedHistory: const [],
+        savedBestReps: const {},
+        savedBestWeight: const {},
+        savedNotes: const {},
+        savedPlans: const {},
+      );
+      RoutineStore.restore(const []);
+      BodyStore.restore(const []);
+      ExerciseStore.favorites.value = <String>{};
+      ExerciseStore.todayPlan.value = <String>{};
+      DailyChallengeStore.restore(savedTotal: 0);
+      ProfileStore.profile.value = const UserProfile(
+        name: 'Athlete',
+        motto: 'Small steps, every day.',
+        goal: FitnessGoal.fitness,
+        weeklyTarget: 3,
+      );
+      final prefs = _prefs;
+      if (prefs != null) {
+        prefs.remove(_kHistory);
+        prefs.remove(_kBestReps);
+        prefs.remove(_kBestWeight);
+        prefs.remove(_kNotes);
+        prefs.remove(_kPlans);
+        prefs.remove(_kRoutines);
+        prefs.remove(_kRoutinesDoneDate);
+        prefs.remove(_kRoutinesDoneIds);
+        prefs.remove(_kBodyLog);
+        prefs.remove(_kFavorites);
+        prefs.remove(_kTodayPlan);
+        prefs.remove(_kTodayPlanDate);
+        prefs.remove(_kBonusDate);
+        prefs.remove(_kBonusTotal);
+        prefs.remove(_kProfile);
+        prefs.remove(_kLastLocalEditAt);
+        prefs.remove(_kLastCloudSyncAt);
+      }
+    } finally {
+      _applyingSync = false;
+    }
+  }
+
   /// Exported JSON se data wapas restore karta hai. Returns restored workout count.
   static int restoreBackupJson(String raw) {
     final decoded = jsonDecode(raw);
     if (decoded is! Map) {
       throw const FormatException('Invalid backup format');
     }
-    final root = Map<String, dynamic>.from(decoded);
+    return _applyPayloadMap(
+      Map<String, dynamic>.from(decoded),
+      includeSettingsAndToday: false,
+    );
+  }
 
+  static int _applyPayloadMap(
+    Map<String, dynamic> root, {
+    required bool includeSettingsAndToday,
+  }) {
     final rawHist = root['history'];
     final history = rawHist is List
         ? rawHist
@@ -481,9 +643,50 @@ class LocalStore {
     );
 
     if (root['profile'] is Map) {
-      ProfileStore.profile.value = UserProfile.fromJson(
+      final incoming = UserProfile.fromJson(
         Map<String, dynamic>.from(root['profile'] as Map),
       );
+      final currentAvatar = ProfileStore.profile.value.avatarBase64;
+      ProfileStore.profile.value =
+          (incoming.avatarBase64 == null || incoming.avatarBase64!.isEmpty) &&
+                  currentAvatar != null &&
+                  currentAvatar.isNotEmpty
+              ? incoming.copyWith(avatarBase64: currentAvatar)
+              : incoming;
+    }
+
+    if (includeSettingsAndToday && root['settings'] is Map) {
+      final s = Map<String, dynamic>.from(root['settings'] as Map);
+      final theme = s['theme']?.toString();
+      if (theme == 'light') {
+        AppThemeController.mode.value = ThemeMode.light;
+      } else if (theme == 'dark') {
+        AppThemeController.mode.value = ThemeMode.dark;
+      }
+      final rest = (s['restSeconds'] as num?)?.toInt();
+      if (rest != null && SettingsStore.restOptions.contains(rest)) {
+        SettingsStore.restSeconds.value = rest;
+      }
+      if (s['haptics'] is bool) {
+        SettingsStore.haptics.value = s['haptics'] as bool;
+      }
+      if (s['soundEnabled'] is bool) {
+        SettingsStore.soundEnabled.value = s['soundEnabled'] as bool;
+      }
+      if (s['reminderEnabled'] is bool) {
+        SettingsStore.reminderEnabled.value = s['reminderEnabled'] as bool;
+      }
+      final rh = (s['reminderHour'] as num?)?.toInt();
+      if (rh != null && rh >= 0 && rh <= 23) {
+        SettingsStore.reminderHour.value = rh;
+      }
+      final rm = (s['reminderMinute'] as num?)?.toInt();
+      if (rm != null && rm >= 0 && rm <= 59) {
+        SettingsStore.reminderMinute.value = rm;
+      }
+      if (s['use24Hour'] is bool) {
+        SettingsStore.use24Hour.value = s['use24Hour'] as bool;
+      }
     }
 
     if (root['routines'] is List) {
@@ -492,7 +695,17 @@ class LocalStore {
           .map((m) => CustomRoutine.fromJson(Map<String, dynamic>.from(m)))
           .where((r) => r.id.isNotEmpty && r.items.isNotEmpty)
           .toList();
-      RoutineStore.restore(routines);
+      final doneDate = root['routinesDoneDate']?.toString();
+      final doneIds = root['routinesDoneIds'] is List
+          ? (root['routinesDoneIds'] as List)
+              .map((e) => e.toString())
+              .toList()
+          : const <String>[];
+      RoutineStore.restore(
+        routines,
+        savedDoneDate: doneDate,
+        savedDoneIds: doneIds,
+      );
       _saveRoutines();
     }
 
@@ -512,6 +725,22 @@ class LocalStore {
           .toSet();
     }
 
+    if (includeSettingsAndToday &&
+        root['todayPlanDate']?.toString() == SessionStore.todayKey() &&
+        root['todayPlan'] is List) {
+      ExerciseStore.todayPlan.value = (root['todayPlan'] as List)
+          .map((e) => e.toString())
+          .toSet();
+    }
+
+    if (includeSettingsAndToday && root['bonusTotal'] is num) {
+      DailyChallengeStore.restore(
+        savedDate: root['bonusDate']?.toString(),
+        savedTotal: (root['bonusTotal'] as num).toInt(),
+      );
+      _saveDailyBonus();
+    }
+
     _saveSessions();
     return history.length;
   }
@@ -522,6 +751,7 @@ class LocalStore {
     final date = DailyChallengeStore.doneDate;
     if (date != null) prefs.setString(_kBonusDate, date);
     prefs.setInt(_kBonusTotal, DailyChallengeStore.totalCompleted.value);
+    _markLocalMutation();
   }
 
   static void _saveRoutines() {
@@ -541,6 +771,7 @@ class LocalStore {
       _kRoutinesDoneIds,
       RoutineStore.completedToday.value.toList(),
     );
+    _markLocalMutation();
   }
 
   static void _saveBodyLog() {
@@ -550,5 +781,6 @@ class LocalStore {
       _kBodyLog,
       jsonEncode(BodyStore.entries.value.map((e) => e.toJson()).toList()),
     );
+    _markLocalMutation();
   }
 }

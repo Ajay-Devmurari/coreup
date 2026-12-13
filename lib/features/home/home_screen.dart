@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/glass_card.dart';
@@ -223,13 +225,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    Icons.local_fire_department_rounded,
+                    IconsaxPlusBold.flash_1,
                     size: 16,
                     color: p.accent,
-                  ),
+                  ).animate(onPlay: (c) => c.repeat(reverse: true)).scale(
+                        begin: const Offset(0.95, 0.95),
+                        end: const Offset(1.08, 1.08),
+                        duration: 1400.ms,
+                        curve: Curves.easeInOut,
+                      ),
                   const SizedBox(width: 6),
                   Text(
-                    '${SessionStore.streak} days',
+                    '${SessionStore.streak} ${SessionStore.streak == 1 ? 'day' : 'days'}',
                     style: TextStyle(
                       color: p.textPrimary,
                       fontSize: 12,

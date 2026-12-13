@@ -22,6 +22,7 @@ class WorkoutSessionController extends ChangeNotifier {
 
   int exerciseIndex = 0;
   int setIndex = 0;
+  bool started = false;
   bool resting = false;
   bool paused = false;
   bool finished = false;
@@ -36,11 +37,7 @@ class WorkoutSessionController extends ChangeNotifier {
     Map<String, double> bestWeights = const {},
   })  : _best = Map<String, int>.from(bestReps),
         _bestWeight = Map<String, double>.from(bestWeights),
-        _exerciseMs = List<int>.filled(plan.length, 0) {
-    _clock.start();
-    _syncWork();
-    _ticker = Timer.periodic(const Duration(milliseconds: 200), (_) => _tick());
-  }
+        _exerciseMs = List<int>.filled(plan.length, 0);
 
   PlannedExercise get current => plan[exerciseIndex];
 
@@ -99,9 +96,9 @@ class WorkoutSessionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Work watch chalao ya roko. Chalne ki condition: rest nahi, pause nahi, khatam nahi.
+  // Work watch chalao ya roko. Chalne ki condition: started, rest nahi, pause nahi, khatam nahi.
   void _syncWork() {
-    final shouldRun = !resting && !paused && !finished;
+    final shouldRun = started && !resting && !paused && !finished;
     if (shouldRun) {
       if (!_workWatch.isRunning) _workWatch.start();
     } else {
@@ -139,8 +136,22 @@ class WorkoutSessionController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void startSession() {
+    if (started || finished) return;
+    started = true;
+    paused = false;
+    _clock.start();
+    _syncWork();
+    _ticker ??= Timer.periodic(
+      const Duration(milliseconds: 200),
+      (_) => _tick(),
+    );
+    SettingsStore.hapticMedium();
+    notifyListeners();
+  }
+
   void completeSet() {
-    if (resting || paused || finished) return;
+    if (!started || resting || paused || finished) return;
 
     // Index badalne se pehle is set ka time current exercise mein jodo
     _flushWork();
@@ -197,6 +208,10 @@ class WorkoutSessionController extends ChangeNotifier {
 
   void togglePause() {
     if (finished) return;
+    if (!started) {
+      startSession();
+      return;
+    }
     paused = !paused;
     if (paused) {
       _clock.stop();

@@ -52,10 +52,10 @@ class ExerciseStore {
     }
   }
 
-  // Drag karke order badalna. ReorderableListView ke indexes milte hain.
-  static void moveToday(int oldIndex, int newIndex) {
+  // Drag karke order badalna. onReorderItem ke adjusted index ya legacy onReorder dono support.
+  static void moveToday(int oldIndex, int newIndex, {bool adjusted = false}) {
     final list = todayPlan.value.toList();
-    if (newIndex > oldIndex) newIndex -= 1;
+    if (!adjusted && newIndex > oldIndex) newIndex -= 1;
     final item = list.removeAt(oldIndex);
     list.insert(newIndex, item);
     _commit(list.toSet());

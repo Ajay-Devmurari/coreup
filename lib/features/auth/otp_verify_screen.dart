@@ -6,7 +6,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../app/routes.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/press_scale.dart';
 import '../../data/auth_service.dart';
 import '../../data/auth_validator.dart';
@@ -54,6 +53,7 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen>
   bool _resetPasswordStage = false;
   bool _resending = false;
   bool _wasPaused = false;
+  final DepthPushController _depthCtrl = DepthPushController();
 
   @override
   void initState() {
@@ -110,6 +110,7 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen>
   void dispose() {
     dismissAuthToast();
     WidgetsBinding.instance.removeObserver(this);
+    _depthCtrl.dispose();
     _resendTimer?.cancel();
     _intro.dispose();
     _pulse.dispose();
@@ -183,11 +184,18 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen>
     if (!mounted) return;
 
     if (widget.type == OtpType.recovery) {
-      setState(() {
-        _resetPasswordStage = true;
-        _phase = ButtonPhase.idle;
-        _otpFailed = false;
-      });
+      await _depthCtrl.trigger(
+        forward: true,
+        applyChange: () {
+          if (!mounted) return;
+          setState(() {
+            _resetPasswordStage = true;
+            _phase = ButtonPhase.idle;
+            _otpFailed = false;
+          });
+          _intro.forward(from: 0);
+        },
+      );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _passFocus.requestFocus();
       });
@@ -262,6 +270,7 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen>
   Future<void> _handleBack() async {
     if (_phase == ButtonPhase.loading) return;
     dismissAuthToast();
+    FocusManager.instance.primaryFocus?.unfocus();
     if (_resetPasswordStage) {
       // Recovery OTP already signed the user in; clear session if user cancels
       // before saving a new password so auth state does not stay half-logged-in.
@@ -287,57 +296,72 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _handleBack();
       },
-      child: Scaffold(
-      body: AnimatedAuthBackdrop(
-        child: SafeArea(
-          child: FadeTransition(
-            opacity: CurvedAnimation(parent: _intro, curve: Curves.easeOut),
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.05),
-                end: Offset.zero,
-              ).animate(
-                CurvedAnimation(parent: _intro, curve: Curves.easeOutCubic),
-              ),
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(22, 14, 22, 32),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    PressScale(
+      child: DepthPushLayer(
+        controller: _depthCtrl,
+        child: Scaffold(
+          body: AnimatedAuthBackdrop(
+            child: SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 12, 22, 0),
+                    child: PressScale(
                       scale: 0.92,
                       onTap: _handleBack,
                       child: Container(
-                        width: 42,
-                        height: 42,
+                        width: 40,
+                        height: 40,
                         decoration: BoxDecoration(
                           color: p.surfaceHigh,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(color: p.track),
                         ),
                         child: Icon(
                           Icons.arrow_back_rounded,
                           color: p.textPrimary,
-                          size: 20,
+                          size: 19,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 26),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 300),
-                      switchInCurve: Curves.easeOutCubic,
-                      child: _resetPasswordStage
-                          ? _passwordStep(p)
-                          : _otpStep(p),
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(24, 18, 24, 28),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 420),
+                          child: FadeTransition(
+                            opacity: CurvedAnimation(
+                              parent: _intro,
+                              curve: Curves.easeOut,
+                            ),
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                begin: const Offset(0, 0.06),
+                                end: Offset.zero,
+                              ).animate(
+                                CurvedAnimation(
+                                  parent: _intro,
+                                  curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                                ),
+                              ),
+                              child: _resetPasswordStage
+                                  ? _passwordStep(p)
+                                  : _otpStep(p),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
       ),
-    ),
     );
   }
 
@@ -347,43 +371,29 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen>
 
     return Column(
       key: const ValueKey<String>('otp_step'),
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          width: 52,
-          height: 52,
-          decoration: BoxDecoration(
-            color: p.accent.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Icon(
-            Icons.mark_email_read_rounded,
-            color: p.accent,
-            size: 26,
-          ),
-        ),
-        const SizedBox(height: 18),
         Text(
-          isRecovery ? 'Enter recovery OTP' : 'Verify your email',
+          isRecovery ? 'Enter code.' : 'Verify email.',
           style: TextStyle(
             color: p.textPrimary,
-            fontSize: 28,
+            fontSize: 34,
             fontWeight: FontWeight.w900,
+            letterSpacing: -0.8,
+            height: 1.08,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
           'We sent a 6-digit code to ${widget.email}. Check Inbox or Spam.',
-          style: TextStyle(color: p.textMuted, fontSize: 13, height: 1.4),
+          style: TextStyle(color: p.textMuted, fontSize: 14, height: 1.4),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 28),
         ShakeBox(
           trigger: _shakeCount,
-          child: GlassCard(
-            radius: 24,
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
-            child: Column(
-              children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
                 Stack(
                   alignment: Alignment.center,
                   children: [
@@ -424,7 +434,7 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen>
                                       height: 56,
                                       transform: Matrix4.translationValues(
                                         0,
-                                        active ? -2.0 : 0.0,
+                                        active ? -3.0 : 0.0,
                                         0,
                                       ),
                                       alignment: Alignment.center,
@@ -439,15 +449,15 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen>
                                               : (active || filled
                                                   ? p.accent
                                                   : p.track),
-                                          width: active ? 2.0 : 1.1,
+                                          width: active ? 1.8 : 1.0,
                                         ),
                                         boxShadow: active
                                             ? [
                                                 BoxShadow(
                                                   color: p.accent.withValues(
-                                                    alpha: 0.12 + 0.16 * glow,
+                                                    alpha: 0.08 + 0.12 * glow,
                                                   ),
-                                                  blurRadius: 10 + 6 * glow,
+                                                  blurRadius: 12 + 4 * glow,
                                                   offset: const Offset(0, 4),
                                                 ),
                                               ]
@@ -563,30 +573,62 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen>
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
-                MorphActionButton(
-                  label: 'Verify code',
-                  phase: _phase,
-                  onTap: _verifyOtp,
-                ),
-              ],
-            ),
+              const SizedBox(height: 22),
+              MorphActionButton(
+                label: 'Verify code',
+                phase: _phase,
+                onTap: _verifyOtp,
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 20),
         Center(
-          child: GestureDetector(
+          child: PressScale(
+            scale: 0.95,
             onTap: (_secondsLeft > 0 || _resending) ? null : _resend,
-            child: Text(
-              _resending
-                  ? 'Sending new code...'
-                  : (_secondsLeft > 0
-                      ? 'Resend code in ${_secondsLeft}s'
-                      : 'Resend 6-digit code'),
-              style: TextStyle(
-                color: (_secondsLeft > 0 || _resending) ? p.textMuted : p.accent,
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 240),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              decoration: BoxDecoration(
+                color: p.surfaceHigh.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: p.track),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_secondsLeft > 0) ...[
+                    SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(
+                        value: _secondsLeft / 30,
+                        strokeWidth: 2,
+                        color: p.accent,
+                        backgroundColor: p.track,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ] else if (!_resending) ...[
+                    Icon(Icons.refresh_rounded, size: 15, color: p.accent),
+                    const SizedBox(width: 6),
+                  ],
+                  Text(
+                    _resending
+                        ? 'Sending new code...'
+                        : (_secondsLeft > 0
+                            ? 'Resend code in ${_secondsLeft}s'
+                            : 'Resend 6-digit code'),
+                    style: TextStyle(
+                      color: (_secondsLeft > 0 || _resending)
+                          ? p.textMuted
+                          : p.accent,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -598,66 +640,55 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen>
   Widget _passwordStep(AppPalette p) {
     return Column(
       key: const ValueKey<String>('password_step'),
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          width: 52,
-          height: 52,
-          decoration: BoxDecoration(
-            color: p.accent.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Icon(Icons.lock_reset_rounded, color: p.accent, size: 26),
-        ),
-        const SizedBox(height: 18),
         Text(
-          'Set new password',
+          'New password.',
           style: TextStyle(
             color: p.textPrimary,
-            fontSize: 28,
+            fontSize: 34,
             fontWeight: FontWeight.w900,
+            letterSpacing: -0.8,
+            height: 1.08,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
           'Choose a strong password for your CoreUp account.',
-          style: TextStyle(color: p.textMuted, fontSize: 13),
+          style: TextStyle(color: p.textMuted, fontSize: 14, height: 1.4),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 28),
         ShakeBox(
           trigger: _shakeCount,
-          child: GlassCard(
-            radius: 24,
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                AnimatedAuthField(
-                  controller: _passCtrl,
-                  focusNode: _passFocus,
-                  hint: 'New password (6+ chars, A-z & 0-9)',
-                  icon: Icons.lock_outline_rounded,
-                  isPassword: true,
-                  onChanged: (_) => setState(() {}),
-                ),
-                PasswordStrengthBar(password: _passCtrl.text),
-                const SizedBox(height: 12),
-                AnimatedAuthField(
-                  controller: _confirmCtrl,
-                  focusNode: _confirmFocus,
-                  hint: 'Confirm new password',
-                  icon: Icons.lock_rounded,
-                  isPassword: true,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _saveNewPassword(),
-                ),
-                const SizedBox(height: 16),
-                MorphActionButton(
-                  label: 'Save & Continue',
-                  phase: _phase,
-                  onTap: _saveNewPassword,
-                ),
-              ],
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AnimatedAuthField(
+                controller: _passCtrl,
+                focusNode: _passFocus,
+                hint: 'New password (6+ chars, A-z & 0-9)',
+                icon: Icons.lock_outline_rounded,
+                isPassword: true,
+                onChanged: (_) => setState(() {}),
+              ),
+              PasswordStrengthBar(password: _passCtrl.text),
+              const SizedBox(height: 12),
+              AnimatedAuthField(
+                controller: _confirmCtrl,
+                focusNode: _confirmFocus,
+                hint: 'Confirm new password',
+                icon: Icons.lock_rounded,
+                isPassword: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _saveNewPassword(),
+              ),
+              const SizedBox(height: 20),
+              MorphActionButton(
+                label: 'Save & Continue',
+                phase: _phase,
+                onTap: _saveNewPassword,
+              ),
+            ],
           ),
         ),
       ],

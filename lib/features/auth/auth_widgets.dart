@@ -1,13 +1,360 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/press_scale.dart';
 import '../../data/auth_validator.dart';
 
-/// Soft floating orb background matching CoreUp's Splash aesthetic.
+/// Captures a snapshot of a [RepaintBoundary] and performs an iOS-style
+/// depth push/pop transition when switching between Auth pages/steps.
+class DepthPushController {
+  final GlobalKey boundaryKey = GlobalKey();
+  final ValueNotifier<({ui.Image image, bool forward})?> transition =
+      ValueNotifier<({ui.Image image, bool forward})?>(null);
+  bool _capturing = false;
+
+  Future<void> trigger({
+    required bool forward,
+    required VoidCallback applyChange,
+  }) async {
+    if (_capturing) {
+      applyChange();
+      return;
+    }
+    _capturing = true;
+    ui.Image? snap;
+    try {
+      final ctx = boundaryKey.currentContext;
+      final boundary = ctx?.findRenderObject() as RenderRepaintBoundary?;
+      if (boundary != null && boundary.hasSize) {
+        final dpr = View.of(ctx!).devicePixelRatio.clamp(1.0, 2.0);
+        snap = await boundary.toImage(pixelRatio: dpr);
+      }
+    } catch (_) {
+      snap = null;
+    } finally {
+      _capturing = false;
+    }
+    applyChange();
+    if (snap != null) {
+      transition.value?.image.dispose();
+      transition.value = (image: snap, forward: forward);
+    }
+  }
+
+  void dispose() {
+    transition.value?.image.dispose();
+    transition.value = null;
+    transition.dispose();
+  }
+}
+
+class DepthPushLayer extends StatefulWidget {
+  final DepthPushController controller;
+  final Widget child;
+
+  const DepthPushLayer({
+    super.key,
+    required this.controller,
+    required this.child,
+  });
+
+  @override
+  State<DepthPushLayer> createState() => _DepthPushLayerState();
+}
+
+class _DepthPushLayerState extends State<DepthPushLayer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 520),
+  );
+
+  ui.Image? _image;
+  bool _forward = true;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.transition.addListener(_onTrigger);
+  }
+
+  @override
+  void didUpdateWidget(covariant DepthPushLayer old) {
+    super.didUpdateWidget(old);
+    if (old.controller != widget.controller) {
+      old.controller.transition.removeListener(_onTrigger);
+      widget.controller.transition.addListener(_onTrigger);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.transition.removeListener(_onTrigger);
+    _c.dispose();
+    _image?.dispose();
+    super.dispose();
+  }
+
+  void _onTrigger() {
+    final next = widget.controller.transition.value;
+    if (next == null) return;
+    _image?.dispose();
+    _image = next.image;
+    _forward = next.forward;
+    _c.forward(from: 0).whenComplete(() {
+      if (!mounted) return;
+      _image?.dispose();
+      _image = null;
+      widget.controller.transition.value = null;
+      setState(() {});
+    });
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final img = _image;
+    final live = RepaintBoundary(
+      key: widget.controller.boundaryKey,
+      child: widget.child,
+    );
+
+    if (img == null) return live;
+
+    return Container(
+      color: p.background,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, liveChild) {
+          final t = const Cubic(0.22, 1.0, 0.36, 1.0).transform(_c.value);
+
+          if (_forward) {
+            // Old page splits horizontally from center outward, revealing the new page rising forward.
+            final underScale = 0.93 + 0.07 * t;
+            final underOpacity = (0.35 + 0.65 * t).clamp(0.0, 1.0);
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Opacity(
+                  opacity: underOpacity,
+                  child: Transform.scale(scale: underScale, child: liveChild),
+                ),
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      size: Size.infinite,
+                      painter: _SplitShutterPainter(
+                        image: img,
+                        t: t,
+                        seamColor: p.accent,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
+
+          // Reverse: top & bottom shutters close inward cleanly to reveal previous page.
+          final backScale = 1.0 - 0.06 * t;
+          final backOpacity = (1.0 - 0.55 * t).clamp(0.0, 1.0);
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              IgnorePointer(
+                child: Opacity(
+                  opacity: backOpacity,
+                  child: Transform.scale(
+                    scale: backScale,
+                    child: RawImage(image: img, fit: BoxFit.fill),
+                  ),
+                ),
+              ),
+              ClipPath(
+                clipper: _InwardShutterClipper(t),
+                child: liveChild,
+              ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    size: Size.infinite,
+                    painter: _ShutterSeamPainter(
+                      t: t,
+                      inward: true,
+                      seamColor: p.accent,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+        child: live,
+      ),
+    );
+  }
+}
+
+class _SplitShutterPainter extends CustomPainter {
+  final ui.Image image;
+  final double t;
+  final Color seamColor;
+
+  const _SplitShutterPainter({
+    required this.image,
+    required this.t,
+    required this.seamColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final halfH = h / 2;
+    final dy = halfH * t;
+    final iw = image.width.toDouble();
+    final ih = image.height.toDouble();
+    final halfIh = ih / 2;
+
+    // Top shutter sliding up
+    final topY = halfH - dy;
+    canvas.save();
+    canvas.drawImageRect(
+      image,
+      Rect.fromLTWH(0, 0, iw, halfIh),
+      Rect.fromLTWH(0, -dy, w, halfH),
+      Paint(),
+    );
+    canvas.restore();
+
+    // Bottom shutter sliding down
+    final botY = halfH + dy;
+    canvas.save();
+    canvas.drawImageRect(
+      image,
+      Rect.fromLTWH(0, halfIh, iw, halfIh),
+      Rect.fromLTWH(0, botY, w, halfH),
+      Paint(),
+    );
+    canvas.restore();
+
+    final fade = math.sin(t * math.pi).clamp(0.0, 1.0);
+    if (fade > 0.01) {
+      final linePaint = Paint()
+        ..color = seamColor.withValues(alpha: 0.30 * fade)
+        ..strokeWidth = 1.2;
+      canvas.drawLine(Offset(0, topY), Offset(w, topY), linePaint);
+      canvas.drawLine(Offset(0, botY), Offset(w, botY), linePaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SplitShutterPainter old) =>
+      old.t != t || old.seamColor != seamColor || !identical(old.image, image);
+}
+
+class _ShutterSeamPainter extends CustomPainter {
+  final double t;
+  final bool inward;
+  final Color seamColor;
+
+  const _ShutterSeamPainter({
+    required this.t,
+    required this.inward,
+    required this.seamColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final fade = math.sin(t * math.pi).clamp(0.0, 1.0);
+    if (fade <= 0.01) return;
+    final halfH = size.height / 2;
+    final y1 = inward ? halfH * t : halfH * (1 - t);
+    final y2 = size.height - y1;
+    final linePaint = Paint()
+      ..color = seamColor.withValues(alpha: 0.32 * fade)
+      ..strokeWidth = 1.2;
+    canvas.drawLine(Offset(0, y1), Offset(size.width, y1), linePaint);
+    canvas.drawLine(Offset(0, y2), Offset(size.width, y2), linePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ShutterSeamPainter old) =>
+      old.t != t || old.inward != inward || old.seamColor != seamColor;
+}
+
+class _InwardShutterClipper extends CustomClipper<Path> {
+  final double t;
+
+  const _InwardShutterClipper(this.t);
+
+  @override
+  Path getClip(Size size) {
+    final band = (size.height / 2) * t;
+    return Path()
+      ..addRect(Rect.fromLTWH(0, 0, size.width, band))
+      ..addRect(Rect.fromLTWH(0, size.height - band, size.width, band));
+  }
+
+  @override
+  bool shouldReclip(covariant _InwardShutterClipper old) => old.t != t;
+}
+
+class _CenterApertureClipper extends CustomClipper<Path> {
+  final double t;
+
+  const _CenterApertureClipper(this.t);
+
+  @override
+  Path getClip(Size size) {
+    final half = (size.height / 2) * t;
+    final cy = size.height / 2;
+    return Path()
+      ..addRect(Rect.fromLTRB(0, cy - half, size.width, cy + half));
+  }
+
+  @override
+  bool shouldReclip(covariant _CenterApertureClipper old) => old.t != t;
+}
+
+/// Center-aperture split-shutter route between AuthScreen and OtpVerifyScreen.
+class MinimalDepthRoute<T> extends PageRouteBuilder<T> {
+  MinimalDepthRoute({required WidgetBuilder builder})
+      : super(
+          transitionDuration: const Duration(milliseconds: 480),
+          reverseTransitionDuration: const Duration(milliseconds: 400),
+          pageBuilder: (context, _, _) => builder(context),
+          transitionsBuilder: (context, anim, _, child) {
+            final curved = CurvedAnimation(
+              parent: anim,
+              curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+              reverseCurve: Curves.easeInCubic,
+            );
+            return AnimatedBuilder(
+              animation: curved,
+              child: FadeTransition(
+                opacity: Tween<double>(begin: 0.4, end: 1.0).animate(curved),
+                child: ScaleTransition(
+                  scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+                  child: child,
+                ),
+              ),
+              builder: (context, built) => ClipPath(
+                clipper: _CenterApertureClipper(curved.value),
+                child: built,
+              ),
+            );
+          },
+        );
+}
+
+/// Subtle, monochrome ambient glow backdrop matching CoreUp's Splash aesthetic.
 class AnimatedAuthBackdrop extends StatefulWidget {
   final Widget child;
 
@@ -21,7 +368,7 @@ class _AnimatedAuthBackdropState extends State<AnimatedAuthBackdrop>
     with SingleTickerProviderStateMixin {
   late final AnimationController _loop = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 8),
+    duration: const Duration(seconds: 9),
   )..repeat(reverse: true);
 
   @override
@@ -35,58 +382,61 @@ class _AnimatedAuthBackdropState extends State<AnimatedAuthBackdrop>
     final p = context.pal;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        AnimatedBuilder(
-          animation: _loop,
-          builder: (context, _) {
-            final t = _loop.value;
-            final dx = math.sin(t * math.pi * 2) * 26;
-            final dy = math.cos(t * math.pi * 2) * 18;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned(
-                  top: -90 + dy,
-                  right: -60 + dx,
-                  child: Container(
-                    width: 300,
-                    height: 300,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          p.orb.withValues(alpha: isDark ? 0.24 : 0.20),
-                          p.orb.withValues(alpha: 0),
-                        ],
+    return ColoredBox(
+      color: p.background,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          AnimatedBuilder(
+            animation: _loop,
+            builder: (context, _) {
+              final t = _loop.value;
+              final dx = math.sin(t * math.pi * 2) * 20;
+              final dy = math.cos(t * math.pi * 2) * 14;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned(
+                    top: -110 + dy,
+                    right: -70 + dx,
+                    child: Container(
+                      width: 300,
+                      height: 300,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            p.orb.withValues(alpha: isDark ? 0.14 : 0.18),
+                            p.orb.withValues(alpha: 0),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-                Positioned(
-                  bottom: -110 - dy,
-                  left: -70 - dx * 0.7,
-                  child: Container(
-                    width: 320,
-                    height: 320,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          p.accent.withValues(alpha: isDark ? 0.14 : 0.12),
-                          p.accent.withValues(alpha: 0),
-                        ],
+                  Positioned(
+                    bottom: -130 - dy,
+                    left: -80 - dx * 0.7,
+                    child: Container(
+                      width: 300,
+                      height: 300,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            p.orb.withValues(alpha: isDark ? 0.08 : 0.12),
+                            p.orb.withValues(alpha: 0),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            );
-          },
-        ),
-        widget.child,
-      ],
+                ],
+              );
+            },
+          ),
+          widget.child,
+        ],
+      ),
     );
   }
 }
@@ -138,6 +488,7 @@ class _ShakeBoxState extends State<ShakeBox> with SingleTickerProviderStateMixin
   }
 }
 
+/// Minimal monochrome input pill with focus lift and smooth icon emphasis.
 class AnimatedAuthField extends StatefulWidget {
   final TextEditingController controller;
   final FocusNode? focusNode;
@@ -146,7 +497,6 @@ class AnimatedAuthField extends StatefulWidget {
   final TextInputType keyboardType;
   final TextInputAction textInputAction;
   final bool isPassword;
-  final bool hasError;
   final Iterable<String>? autofillHints;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
@@ -160,7 +510,6 @@ class AnimatedAuthField extends StatefulWidget {
     this.keyboardType = TextInputType.text,
     this.textInputAction = TextInputAction.next,
     this.isPassword = false,
-    this.hasError = false,
     this.autofillHints,
     this.onChanged,
     this.onSubmitted,
@@ -174,21 +523,30 @@ class _AnimatedAuthFieldState extends State<AnimatedAuthField> {
   late final FocusNode _focus = widget.focusNode ?? FocusNode();
   bool _focused = false;
   bool _obscure = true;
+  bool _hasText = false;
 
   void _onFocus() {
     if (mounted) setState(() => _focused = _focus.hasFocus);
+  }
+
+  void _onText() {
+    final next = widget.controller.text.isNotEmpty;
+    if (next != _hasText && mounted) setState(() => _hasText = next);
   }
 
   @override
   void initState() {
     super.initState();
     _focused = _focus.hasFocus;
+    _hasText = widget.controller.text.isNotEmpty;
     _focus.addListener(_onFocus);
+    widget.controller.addListener(_onText);
   }
 
   @override
   void dispose() {
     _focus.removeListener(_onFocus);
+    widget.controller.removeListener(_onText);
     if (widget.focusNode == null) _focus.dispose();
     super.dispose();
   }
@@ -196,93 +554,99 @@ class _AnimatedAuthFieldState extends State<AnimatedAuthField> {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    const danger = Color(0xFFE5484D);
-    final hasError = widget.hasError;
-    final borderColor = hasError ? danger : (_focused ? p.accent : p.track);
 
-    return AnimatedContainer(
+    return AnimatedScale(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-      decoration: BoxDecoration(
-        color: _focused ? p.surface : p.surfaceHigh,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: borderColor,
-          width: hasError || _focused ? 1.5 : 1,
+      scale: _focused ? 1.012 : 1.0,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+        decoration: BoxDecoration(
+          color: _focused ? p.surface : p.surfaceHigh.withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: _focused ? p.accent : p.track,
+            width: _focused ? 1.4 : 1.0,
+          ),
+          boxShadow: _focused
+              ? [
+                  BoxShadow(
+                    color: p.accent.withValues(alpha: 0.08),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ]
+              : const [],
         ),
-        boxShadow: _focused
-            ? [
-                BoxShadow(
-                  color: (hasError ? danger : p.accent).withValues(alpha: 0.14),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
+        child: Row(
+          children: [
+            AnimatedScale(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutBack,
+              scale: _focused ? 1.1 : 1.0,
+              child: Icon(
+                widget.icon,
+                size: 18,
+                color: (_focused || _hasText) ? p.accent : p.textMuted,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextField(
+                controller: widget.controller,
+                focusNode: _focus,
+                keyboardType: widget.keyboardType,
+                textInputAction: widget.textInputAction,
+                obscureText: widget.isPassword && _obscure,
+                autofillHints: widget.autofillHints,
+                onChanged: widget.onChanged,
+                onSubmitted: widget.onSubmitted,
+                style: TextStyle(
+                  color: p.textPrimary,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
                 ),
-              ]
-            : const [],
-      ),
-      child: Row(
-        children: [
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            child: Icon(
-              widget.icon,
-              key: ValueKey<String>('${_focused}_$hasError'),
-              size: 19,
-              color: hasError ? danger : (_focused ? p.accent : p.textMuted),
-            ),
-          ),
-          const SizedBox(width: 11),
-          Expanded(
-            child: TextField(
-              controller: widget.controller,
-              focusNode: _focus,
-              keyboardType: widget.keyboardType,
-              textInputAction: widget.textInputAction,
-              obscureText: widget.isPassword && _obscure,
-              autofillHints: widget.autofillHints,
-              onChanged: widget.onChanged,
-              onSubmitted: widget.onSubmitted,
-              style: TextStyle(
-                color: p.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-              cursorColor: p.accent,
-              decoration: InputDecoration(
-                hintText: widget.hint,
-                hintStyle: TextStyle(color: p.textMuted, fontSize: 13),
-                border: InputBorder.none,
+                cursorColor: p.accent,
+                decoration: InputDecoration(
+                  hintText: widget.hint,
+                  hintStyle: TextStyle(color: p.textMuted, fontSize: 13.5),
+                  border: InputBorder.none,
+                ),
               ),
             ),
-          ),
-          if (widget.isPassword)
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _obscure = !_obscure),
-              child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  transitionBuilder: (child, anim) =>
-                      ScaleTransition(scale: anim, child: child),
-                  child: Icon(
-                    _obscure
-                        ? Icons.visibility_off_rounded
-                        : Icons.visibility_rounded,
-                    key: ValueKey<bool>(_obscure),
-                    size: 18,
-                    color: p.textMuted,
+            if (widget.isPassword)
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() => _obscure = !_obscure),
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    transitionBuilder: (child, anim) => RotationTransition(
+                      turns: Tween<double>(begin: 0.9, end: 1.0).animate(anim),
+                      child: ScaleTransition(scale: anim, child: child),
+                    ),
+                    child: Icon(
+                      _obscure
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_rounded,
+                      key: ValueKey<bool>(_obscure),
+                      size: 18,
+                      color: p.textMuted,
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
+/// Slim monochrome-plus-status password strength meter.
 class PasswordStrengthBar extends StatelessWidget {
   final String password;
 
@@ -292,7 +656,6 @@ class PasswordStrengthBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     final st = AuthValidator.passwordStrength(password);
-    if (st.level == 0) return const SizedBox.shrink();
 
     final color = switch (st.level) {
       1 => const Color(0xFFE5484D),
@@ -300,41 +663,52 @@ class PasswordStrengthBar extends StatelessWidget {
       _ => const Color(0xFF22C55E),
     };
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 8, 4, 2),
-      child: Row(
-        children: [
-          for (var i = 1; i <= 3; i++) ...[
-            if (i > 1) const SizedBox(width: 6),
-            Expanded(
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                height: 4,
-                decoration: BoxDecoration(
-                  color: i <= st.level ? color : p.track,
-                  borderRadius: BorderRadius.circular(4),
-                ),
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      child: st.level == 0
+          ? const SizedBox.shrink()
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(4, 10, 4, 2),
+              child: Row(
+                children: [
+                  for (var i = 1; i <= 3; i++) ...[
+                    if (i > 1) const SizedBox(width: 6),
+                    Expanded(
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 240),
+                        curve: Curves.easeOutCubic,
+                        height: 3.5,
+                        decoration: BoxDecoration(
+                          color: i <= st.level ? color : p.track,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 10),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    child: Text(
+                      st.label,
+                      key: ValueKey<String>(st.label),
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-          const SizedBox(width: 10),
-          Text(
-            st.label,
-            style: TextStyle(
-              color: color,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
 
 enum ButtonPhase { idle, loading, success }
 
-class MorphActionButton extends StatelessWidget {
+class MorphActionButton extends StatefulWidget {
   final String label;
   final ButtonPhase phase;
   final VoidCallback onTap;
@@ -347,56 +721,104 @@ class MorphActionButton extends StatelessWidget {
   });
 
   @override
+  State<MorphActionButton> createState() => _MorphActionButtonState();
+}
+
+class _MorphActionButtonState extends State<MorphActionButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _shimmer = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2800),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _shimmer.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final busy = phase != ButtonPhase.idle;
+    final busy = widget.phase != ButtonPhase.idle;
 
     return PressScale(
-      scale: 0.96,
-      onTap: busy ? null : onTap,
+      scale: 0.97,
+      onTap: busy ? null : widget.onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,
-        height: 52,
-        alignment: Alignment.center,
+        height: 54,
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: phase == ButtonPhase.success
+          color: widget.phase == ButtonPhase.success
               ? const Color(0xFF22C55E)
               : p.accent,
           borderRadius: BorderRadius.circular(16),
         ),
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
-          transitionBuilder: (child, anim) => ScaleTransition(
-            scale: anim,
-            child: FadeTransition(opacity: anim, child: child),
-          ),
-          child: switch (phase) {
-            ButtonPhase.idle => Text(
-                label,
-                key: ValueKey<String>('idle_$label'),
-                style: TextStyle(
-                  color: p.onAccent,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            if (widget.phase == ButtonPhase.idle)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: AnimatedBuilder(
+                    animation: _shimmer,
+                    builder: (context, _) {
+                      final x = -1.3 + 2.6 * _shimmer.value;
+                      return FractionallySizedBox(
+                        widthFactor: 0.4,
+                        alignment: Alignment(x, 0),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                p.onAccent.withValues(alpha: 0),
+                                p.onAccent.withValues(alpha: 0.08),
+                                p.onAccent.withValues(alpha: 0),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
-            ButtonPhase.loading => SizedBox(
-                key: const ValueKey<String>('loading'),
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: p.onAccent,
-                ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              transitionBuilder: (child, anim) => ScaleTransition(
+                scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
+                child: FadeTransition(opacity: anim, child: child),
               ),
-            ButtonPhase.success => const Icon(
-                Icons.check_rounded,
-                key: ValueKey<String>('success'),
-                color: Colors.white,
-                size: 26,
-              ),
-          },
+              child: switch (widget.phase) {
+                ButtonPhase.idle => Text(
+                    widget.label,
+                    key: ValueKey<String>('idle_${widget.label}'),
+                    style: TextStyle(
+                      color: p.onAccent,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ButtonPhase.loading => SizedBox(
+                    key: const ValueKey<String>('loading'),
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: p.onAccent,
+                    ),
+                  ),
+                ButtonPhase.success => const Icon(
+                    Icons.check_rounded,
+                    key: ValueKey<String>('success'),
+                    color: Colors.white,
+                    size: 26,
+                  ),
+              },
+            ),
+          ],
         ),
       ),
     );
@@ -431,13 +853,9 @@ class _GoogleMarkPainter extends CustomPainter {
       ..strokeCap = StrokeCap.butt;
 
     final rect = Rect.fromCircle(center: c, radius: r);
-    // Red top
     canvas.drawArc(rect, -2.55, 1.95, false, arcPaint(const Color(0xFFEA4335)));
-    // Yellow left
     canvas.drawArc(rect, 2.35, 1.38, false, arcPaint(const Color(0xFFFBBC05)));
-    // Green bottom
     canvas.drawArc(rect, 0.72, 1.63, false, arcPaint(const Color(0xFF34A853)));
-    // Blue right + bar
     canvas.drawArc(rect, -0.1, 0.85, false, arcPaint(const Color(0xFF4285F4)));
     canvas.drawLine(
       Offset(c.dx, c.dy),
@@ -461,8 +879,7 @@ void dismissAuthToast() {
   if (prev != null && prev.mounted) prev.remove();
 }
 
-/// Top-floating animated glass toast for Auth & OTP screens so errors never
-/// stretch the form or hide behind the keyboard.
+/// Bottom-floating animated toast (slides cleanly above keyboard when open).
 void showAuthToast(
   BuildContext context, {
   required String message,
@@ -604,18 +1021,13 @@ class _AuthToastBannerState extends State<_AuthToastBanner>
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
                         color: tone.withValues(alpha: 0.36),
-                        width: 1.2,
+                        width: 1.1,
                       ),
                       boxShadow: [
                         BoxShadow(
                           color: Colors.black.withValues(alpha: 0.28),
                           blurRadius: 22,
                           offset: const Offset(0, 10),
-                        ),
-                        BoxShadow(
-                          color: tone.withValues(alpha: 0.14),
-                          blurRadius: 14,
-                          offset: const Offset(0, 4),
                         ),
                       ],
                     ),
@@ -627,18 +1039,18 @@ class _AuthToastBannerState extends State<_AuthToastBanner>
                           child: Row(
                             children: [
                               Container(
-                                width: 32,
-                                height: 32,
+                                width: 30,
+                                height: 30,
                                 decoration: BoxDecoration(
-                                  color: tone.withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(10),
+                                  color: tone.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(9),
                                 ),
                                 child: Icon(
                                   widget.isError
                                       ? Icons.error_outline_rounded
                                       : Icons.check_circle_outline_rounded,
                                   color: tone,
-                                  size: 18,
+                                  size: 17,
                                 ),
                               ),
                               const SizedBox(width: 10),
@@ -690,7 +1102,8 @@ class _AuthToastBannerState extends State<_AuthToastBanner>
                           builder: (_, _) => Align(
                             alignment: Alignment.centerLeft,
                             child: FractionallySizedBox(
-                              widthFactor: (1 - _progress.value).clamp(0.0, 1.0),
+                              widthFactor:
+                                  (1 - _progress.value).clamp(0.0, 1.0),
                               child: Container(
                                 height: 2.5,
                                 color: tone.withValues(alpha: 0.7),

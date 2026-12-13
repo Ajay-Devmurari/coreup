@@ -139,7 +139,7 @@ class _TodayPlanSheet extends StatelessWidget {
         buildDefaultDragHandles: false,
         physics: const BouncingScrollPhysics(),
         itemCount: ids.length,
-        onReorder: ExerciseStore.moveToday,
+        onReorderItem: (o, n) => ExerciseStore.moveToday(o, n, adjusted: true),
         proxyDecorator: (child, index, animation) =>
             Material(color: Colors.transparent, child: child),
         itemBuilder: (context, i) {

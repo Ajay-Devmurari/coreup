@@ -1,6 +1,7 @@
 import 'package:coreup/core/theme/app_theme.dart';
 import 'package:coreup/data/auth_service.dart';
 import 'package:coreup/data/auth_validator.dart';
+import 'package:coreup/data/cloud_sync_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:coreup/data/body_store.dart';
 import 'package:coreup/data/daily_challenge_store.dart';
@@ -345,5 +346,106 @@ void main() {
       AuthService.friendlyError(badOtpErr, isOtp: true),
       equals('Code is invalid or expired. Try resending.'),
     );
+  });
+
+  test('CloudSyncService merges workout history, PRs, routines, and favorites', () {
+    final t1 = DateTime.utc(2026, 12, 10, 8, 30);
+    final t2 = DateTime.utc(2026, 12, 11, 9, 0);
+    final local = {
+      'version': 1,
+      'profile': const UserProfile(
+        name: 'Athlete',
+        motto: 'Small steps, every day.',
+        goal: FitnessGoal.fitness,
+        weeklyTarget: 3,
+      ).toJson(),
+      'history': [
+        WorkoutRecord(
+          date: t1,
+          seconds: 180,
+          sets: 3,
+          reps: 30,
+          exercises: const ['Pushups'],
+          prs: const [],
+          entries: const [
+            ExerciseDay(name: 'Pushups', doneSets: 3, reps: 30, seconds: 180),
+          ],
+        ).toJson(),
+      ],
+      'bestReps': {'Pushups': 12},
+      'bestWeight': {'Pushups': 5.0},
+      'favorites': ['Pushups'],
+      'routines': const [
+        CustomRoutine(
+          id: 'r1',
+          name: 'Morning',
+          items: [RoutineItem(exerciseId: 'Pushups', sets: 3, targetReps: 12)],
+        ),
+      ].map((r) => r.toJson()).toList(),
+      'bonusTotal': 2,
+    };
+
+    final remote = {
+      'version': 1,
+      'profile': const UserProfile(
+        name: 'Ajay',
+        motto: 'Stronger daily',
+        goal: FitnessGoal.strength,
+        weeklyTarget: 5,
+      ).toJson(),
+      'history': [
+        WorkoutRecord(
+          date: t1,
+          seconds: 180,
+          sets: 3,
+          reps: 30,
+          exercises: const ['Pushups'],
+          prs: const [],
+        ).toJson(),
+        WorkoutRecord(
+          date: t2,
+          seconds: 240,
+          sets: 4,
+          reps: 40,
+          exercises: const ['Squats'],
+          prs: const [],
+        ).toJson(),
+      ],
+      'bestReps': {'Pushups': 15, 'Squats': 20},
+      'bestWeight': {'Pushups': 2.5, 'Squats': 10.0},
+      'favorites': ['Squats'],
+      'routines': const [
+        CustomRoutine(
+          id: 'r2',
+          name: 'Leg Day',
+          items: [RoutineItem(exerciseId: 'Squats', sets: 4, targetReps: 15)],
+        ),
+      ].map((r) => r.toJson()).toList(),
+      'bonusTotal': 4,
+    };
+
+    final merged = CloudSyncService.mergeSyncPayloads(
+      local,
+      remote,
+      localEditAt: t1,
+      remoteUpdatedAt: t2,
+    );
+
+    final prof = UserProfile.fromJson(
+      Map<String, dynamic>.from(merged['profile'] as Map),
+    );
+    expect(prof.name, equals('Ajay'));
+    expect(prof.weeklyTarget, equals(5));
+    expect((merged['history'] as List).length, equals(2));
+    expect((merged['bestReps'] as Map)['Pushups'], equals(15));
+    expect((merged['bestReps'] as Map)['Squats'], equals(20));
+    expect((merged['bestWeight'] as Map)['Pushups'], equals(5.0));
+    expect((merged['bestWeight'] as Map)['Squats'], equals(10.0));
+    expect(
+      (merged['favorites'] as List).toSet(),
+      equals({'Pushups', 'Squats'}),
+    );
+    expect((merged['routines'] as List).length, equals(2));
+    expect(merged['bonusTotal'], equals(4));
   });
 }

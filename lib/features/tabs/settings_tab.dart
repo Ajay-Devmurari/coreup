@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/circular_reveal_route.dart';
@@ -7,6 +8,7 @@ import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/press_scale.dart';
 import '../../core/widgets/profile_avatar.dart';
 import '../../data/auth_service.dart';
+import '../../data/cloud_sync_service.dart';
 import '../../data/exercise_store.dart';
 import '../../data/local_store.dart';
 import '../../data/profile_store.dart';
@@ -275,6 +277,203 @@ class SettingsTab extends StatelessWidget {
             LocalStore.isReady
                 ? 'Active (on device)'
                 : 'Inactive — rebuild app',
+          ),
+          Divider(height: 1, color: p.track),
+          _cloudSyncRow(context, p),
+        ],
+      ),
+    );
+  }
+
+  Widget _cloudSyncRow(BuildContext context, AppPalette p) {
+    return AnimatedBuilder(
+      animation: Listenable.merge([
+        CloudSyncService.status,
+        CloudSyncService.lastSyncedAt,
+        AuthService.currentUser,
+      ]),
+      builder: (context, _) {
+        final st = CloudSyncService.status.value;
+        final syncedAt = CloudSyncService.lastSyncedAt.value;
+        final signedIn = AuthService.isSignedIn;
+
+        final IconData icon;
+        final Color iconColor;
+        final String subtitle;
+
+        if (!signedIn || st == CloudSyncStatus.signedOut) {
+          icon = IconsaxPlusLinear.cloud_change;
+          iconColor = p.textMuted;
+          subtitle = 'Sign in to sync across devices';
+        } else {
+          switch (st) {
+            case CloudSyncStatus.syncing:
+              icon = IconsaxPlusLinear.cloud_change;
+              iconColor = p.accent;
+              subtitle = 'Syncing with cloud...';
+            case CloudSyncStatus.synced:
+              icon = IconsaxPlusBold.cloud_connection;
+              iconColor = p.accent;
+              subtitle = syncedAt == null
+                  ? 'Synced'
+                  : 'Synced • ${_agoLabel(syncedAt)}';
+            case CloudSyncStatus.setupRequired:
+              icon = IconsaxPlusBold.cloud_cross;
+              iconColor = const Color(0xFFE5A00D);
+              subtitle = 'Setup needed — tap for SQL';
+            case CloudSyncStatus.offline:
+              icon = IconsaxPlusLinear.cloud_cross;
+              iconColor = p.textMuted;
+              subtitle = 'Offline — saved on device';
+            case CloudSyncStatus.error:
+              icon = IconsaxPlusBold.cloud_cross;
+              iconColor = const Color(0xFFE5484D);
+              subtitle = CloudSyncService.lastError ?? 'Sync failed — tap to retry';
+            case CloudSyncStatus.signedOut:
+              icon = IconsaxPlusLinear.cloud_change;
+              iconColor = p.textMuted;
+              subtitle = 'Sign in to sync across devices';
+          }
+        }
+
+        return PressScale(
+          scale: 0.98,
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            SettingsStore.hapticSelection();
+            if (!signedIn) {
+              Navigator.of(context, rootNavigator: true).push(
+                CircularRevealRoute(
+                  builder: (_) => const AuthScreen(),
+                  origin: Offset(
+                    MediaQuery.sizeOf(context).width / 2,
+                    MediaQuery.sizeOf(context).height * 0.65,
+                  ),
+                ),
+              );
+            } else if (st == CloudSyncStatus.setupRequired) {
+              _showSyncSqlDialog(context, p);
+            } else {
+              CloudSyncService.syncNow(forcePush: true);
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              children: [
+                Icon(icon, size: 19, color: iconColor),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Cloud sync',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.textMuted, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  st == CloudSyncStatus.syncing
+                      ? Icons.sync_rounded
+                      : Icons.chevron_right_rounded,
+                  size: 18,
+                  color: p.textMuted,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  String _agoLabel(DateTime dt) {
+    final diff = DateTime.now().difference(dt.toLocal());
+    if (diff.inSeconds < 45) return 'just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
+  }
+
+  Future<void> _showSyncSqlDialog(BuildContext context, AppPalette p) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        title: Text(
+          '1-step Supabase sync setup',
+          style: TextStyle(
+            color: p.textPrimary,
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Supabase Dashboard -> SQL Editor mein neeche diya SQL copy karke Run karo, phir Sync tap karo.',
+              style: TextStyle(color: p.textMuted, fontSize: 12.5, height: 1.4),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              constraints: const BoxConstraints(maxHeight: 160),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: p.surfaceHigh,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  CloudSyncService.setupSql,
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: 10.5,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('Close', style: TextStyle(color: p.textMuted)),
+          ),
+          TextButton(
+            onPressed: () async {
+              await Clipboard.setData(
+                const ClipboardData(text: CloudSyncService.setupSql),
+              );
+              if (ctx.mounted) {
+                Navigator.pop(ctx);
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                  const SnackBar(
+                    content: Text('SQL copied — run it in Supabase SQL Editor!'),
+                  ),
+                );
+              }
+            },
+            child: Text(
+              'Copy SQL',
+              style: TextStyle(color: p.accent, fontWeight: FontWeight.w800),
+            ),
           ),
         ],
       ),
@@ -627,12 +826,20 @@ class _ReminderCardState extends State<_ReminderCard>
                           : p.surfaceHigh,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(
-                      enabled && notifOk
-                          ? Icons.notifications_active_rounded
-                          : Icons.notifications_off_rounded,
-                      size: 19,
-                      color: enabled && notifOk ? p.accent : p.textMuted,
+                    alignment: Alignment.center,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 260),
+                      switchInCurve: Curves.easeOutBack,
+                      transitionBuilder: (child, anim) =>
+                          ScaleTransition(scale: anim, child: child),
+                      child: Icon(
+                        enabled && notifOk
+                            ? IconsaxPlusBold.notification
+                            : IconsaxPlusLinear.notification,
+                        key: ValueKey<bool>(enabled && notifOk),
+                        size: 19,
+                        color: enabled && notifOk ? p.accent : p.textMuted,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),

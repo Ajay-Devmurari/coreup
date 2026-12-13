@@ -206,7 +206,37 @@ class AuthService {
   }
 
   static Future<AuthActionResult> sendPasswordResetOtp(String email) async {
-    return resendEmailOtp(email: email, type: OtpType.recovery);
+    if (!_initialized) await init();
+    if (!_initialized) {
+      return const AuthActionResult.failure(
+        'Connection unavailable — check internet or rebuild app.',
+      );
+    }
+    final clean = email.trim().toLowerCase();
+    try {
+      final exists = await _client.rpc(
+        'check_registered_email',
+        params: {'target_email': clean},
+      );
+      if (exists != true) {
+        return const AuthActionResult.failure(
+          'No account found with this email — create an account first.',
+        );
+      }
+    } on PostgrestException catch (e) {
+      debugPrint('check_registered_email RPC error (${e.code}): ${e.message}');
+      if (e.code == 'PGRST202' ||
+          e.code == '42883' ||
+          e.message.contains('check_registered_email')) {
+        return const AuthActionResult.failure(
+          'Setup needed: run check_registered_email SQL in Supabase.',
+        );
+      }
+      return AuthActionResult.failure(friendlyError(e));
+    } catch (e) {
+      return AuthActionResult.failure(friendlyError(e));
+    }
+    return resendEmailOtp(email: clean, type: OtpType.recovery);
   }
 
   static Future<AuthActionResult> updatePassword(String newPassword) async {

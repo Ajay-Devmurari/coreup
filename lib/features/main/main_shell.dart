@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
+
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/animated_nav_bar.dart';
 import '../../data/exercise_repository.dart';
@@ -29,23 +31,23 @@ class _MainShellState extends State<MainShell> {
 
   static const List<NavItem> _items = [
     NavItem(
-      icon: Icons.home_outlined,
-      activeIcon: Icons.home_rounded,
+      icon: IconsaxPlusLinear.home_2,
+      activeIcon: IconsaxPlusBold.home_2,
       label: 'Home',
     ),
     NavItem(
-      icon: Icons.fitness_center_outlined,
-      activeIcon: Icons.fitness_center_rounded,
+      icon: IconsaxPlusLinear.weight,
+      activeIcon: IconsaxPlusBold.weight,
       label: 'Workout',
     ),
     NavItem(
-      icon: Icons.insights_outlined,
-      activeIcon: Icons.insights_rounded,
+      icon: IconsaxPlusLinear.chart_2,
+      activeIcon: IconsaxPlusBold.chart_2,
       label: 'Progress',
     ),
     NavItem(
-      icon: Icons.settings_outlined,
-      activeIcon: Icons.settings_rounded,
+      icon: IconsaxPlusLinear.setting_2,
+      activeIcon: IconsaxPlusBold.setting_2,
       label: 'Settings',
     ),
   ];
@@ -76,6 +78,7 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     return Scaffold(
       extendBody: true,
+      resizeToAvoidBottomInset: false,
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: _maxContentWidth),
@@ -147,6 +150,9 @@ class _GlowOrb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Light mode mein halka cool-slate studio depth dikhe isliye thoda rich alpha.
+    final effectiveAlpha = isDark ? alpha : (alpha * 1.45).clamp(0.0, 0.34);
 
     return IgnorePointer(
       child: Container(
@@ -156,7 +162,7 @@ class _GlowOrb extends StatelessWidget {
           shape: BoxShape.circle,
           gradient: RadialGradient(
             colors: [
-              p.orb.withValues(alpha: alpha),
+              p.orb.withValues(alpha: effectiveAlpha),
               p.orb.withValues(alpha: 0),
             ],
           ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/theme/app_theme.dart';
 import '../core/widgets/theme_reveal.dart';
@@ -24,23 +25,36 @@ class CoreUpApp extends StatelessWidget {
         routes: AppRoutes.routes,
         builder: (context, child) {
           final mq = MediaQuery.of(context);
-          return MediaQuery(
-            data: mq.copyWith(
-              textScaler: mq.textScaler.clamp(
-                minScaleFactor: 0.9,
-                maxScaleFactor: 1.15,
-              ),
-            ),
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: RepaintBoundary(
-                    key: AppThemeController.boundaryKey,
-                    child: child!,
-                  ),
+          final isDark = mode == ThemeMode.dark ||
+              (mode == ThemeMode.system &&
+                  mq.platformBrightness == Brightness.dark);
+          final overlay = (isDark
+                  ? SystemUiOverlayStyle.light
+                  : SystemUiOverlayStyle.dark)
+              .copyWith(
+            statusBarColor: Colors.transparent,
+            systemNavigationBarColor: Colors.transparent,
+          );
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: overlay,
+            child: MediaQuery(
+              data: mq.copyWith(
+                textScaler: mq.textScaler.clamp(
+                  minScaleFactor: 0.9,
+                  maxScaleFactor: 1.15,
                 ),
-                const Positioned.fill(child: ThemeRevealOverlay()),
-              ],
+              ),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: RepaintBoundary(
+                      key: AppThemeController.boundaryKey,
+                      child: child!,
+                    ),
+                  ),
+                  const Positioned.fill(child: ThemeRevealOverlay()),
+                ],
+              ),
             ),
           );
         },

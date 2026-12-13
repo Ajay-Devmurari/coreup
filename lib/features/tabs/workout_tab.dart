@@ -1,8 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/exercise_frames.dart';
-import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/press_scale.dart';
 import '../../data/exercise_model.dart';
 import '../../data/exercise_repository.dart';
@@ -36,6 +38,7 @@ class _WorkoutTabState extends State<WorkoutTab> {
   ];
 
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _planScrollController = ScrollController();
 
   late Future<List<Exercise>> _future = ExerciseRepository.load();
   String _group = 'All';
@@ -47,6 +50,7 @@ class _WorkoutTabState extends State<WorkoutTab> {
   @override
   void dispose() {
     _searchController.dispose();
+    _planScrollController.dispose();
     super.dispose();
   }
 
@@ -133,24 +137,17 @@ class _WorkoutTabState extends State<WorkoutTab> {
                         _headerRow(plan.length),
                         const SizedBox(height: 16),
                         _searchBar(),
-                        const SizedBox(height: 12),
-                        _chips(),
                       ],
                     ),
                   ),
                 ),
+                SliverPadding(
+                  padding: const EdgeInsets.only(top: 12),
+                  sliver: SliverToBoxAdapter(child: _chips()),
+                ),
                 if (showTopSections) ...[
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                    sliver: SliverToBoxAdapter(
-                      child: _QuickWorkoutBuilder(
-                        all: all,
-                        bodyOnlyFilter: _bodyOnly,
-                      ),
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: const EdgeInsets.only(top: 22),
+                    padding: const EdgeInsets.only(top: 20),
                     sliver: SliverToBoxAdapter(
                       child: _myRoutinesSection(all),
                     ),
@@ -166,7 +163,7 @@ class _WorkoutTabState extends State<WorkoutTab> {
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
                   sliver: SliverToBoxAdapter(
-                    child: _sectionTitle(libraryTitle, filtered.length),
+                    child: _sectionTitle(libraryTitle),
                   ),
                 ),
                 if (filtered.isEmpty)
@@ -177,25 +174,28 @@ class _WorkoutTabState extends State<WorkoutTab> {
                 else
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
-                    sliver: SliverGrid(
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            crossAxisSpacing: 12,
-                            mainAxisSpacing: 12,
-                            childAspectRatio: 0.78,
-                          ),
+                    sliver: SliverList(
                       delegate: SliverChildBuilderDelegate((context, i) {
                         final ex = filtered[i];
-                        return _ExerciseCard(
-                          exercise: ex,
-                          inToday: plan.contains(ex.id),
-                          isFav: favs.contains(ex.id),
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: _ExerciseCard(
+                            exercise: ex,
+                            inToday: plan.contains(ex.id),
+                            isFav: favs.contains(ex.id),
+                          ),
                         );
                       }, childCount: filtered.length),
                     ),
                   ),
-                const SliverToBoxAdapter(child: SizedBox(height: 120)),
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: math.max(
+                      120.0,
+                      MediaQuery.viewInsetsOf(context).bottom + 24,
+                    ),
+                  ),
+                ),
               ],
             );
           },
@@ -268,16 +268,30 @@ class _WorkoutTabState extends State<WorkoutTab> {
   }
 
   Widget _searchBar() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Container(
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        color: p.surfaceHigh,
+        color: isDark ? p.surfaceHigh : p.surface,
         borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: p.track),
       ),
       child: Row(
         children: [
-          Icon(Icons.search_rounded, size: 20, color: p.textMuted),
+          AnimatedScale(
+            scale: _query.isNotEmpty ? 1.12 : 1.0,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutBack,
+            child: Icon(
+              _query.isNotEmpty
+                  ? IconsaxPlusBold.search_normal_1
+                  : IconsaxPlusLinear.search_normal_1,
+              size: 19,
+              color: _query.isNotEmpty ? p.accent : p.textMuted,
+            ),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: TextField(
@@ -314,7 +328,9 @@ class _WorkoutTabState extends State<WorkoutTab> {
       height: 36,
       child: ListView(
         scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
         physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
         children: [
           _pillChip(
             label: 'No equipment',
@@ -353,6 +369,7 @@ class _WorkoutTabState extends State<WorkoutTab> {
         decoration: BoxDecoration(
           color: selected ? p.accent : p.surface,
           borderRadius: BorderRadius.circular(999),
+          border: selected ? null : Border.all(color: p.track),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -412,16 +429,16 @@ class _WorkoutTabState extends State<WorkoutTab> {
                       showRoutineBuilder(context, all);
                     },
                     child: Container(
-                      width: 30,
-                      height: 30,
+                      width: 32,
+                      height: 32,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: p.accent,
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: Icon(
                         Icons.add_rounded,
-                        size: 18,
+                        size: 19,
                         color: p.onAccent,
                       ),
                     ),
@@ -429,82 +446,22 @@ class _WorkoutTabState extends State<WorkoutTab> {
                 ],
               ),
             ),
-            const SizedBox(height: 10),
-            if (routines.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: PressScale(
-                  scale: 0.98,
-                  onTap: () {
-                    SettingsStore.hapticSelection();
-                    showRoutineBuilder(context, all);
-                  },
-                  child: GlassCard(
-                    radius: 20,
-                    padding: const EdgeInsets.all(14),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: p.surfaceHigh,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            Icons.tune_rounded,
-                            size: 19,
-                            color: p.accent,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Create custom routine',
-                                style: TextStyle(
-                                  color: p.textPrimary,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Pick exercises, sets & reps',
-                                style: TextStyle(
-                                  color: p.textMuted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          color: p.textMuted,
-                          size: 20,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              )
-            else
+            if (routines.isNotEmpty) ...[
+              const SizedBox(height: 10),
               SizedBox(
-                height: 104,
+                height: 136,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
+                  clipBehavior: Clip.none,
                   physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  padding: const EdgeInsets.fromLTRB(28, 2, 20, 2),
                   itemCount: routines.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+                  separatorBuilder: (_, _) => const SizedBox(width: 12),
                   itemBuilder: (context, i) =>
                       _customRoutineCard(routines[i], all),
                 ),
               ),
+            ],
           ],
         );
       },
@@ -521,24 +478,39 @@ class _WorkoutTabState extends State<WorkoutTab> {
         showRoutineDetailSheet(context, routine, all);
       },
       child: Container(
-        width: 204,
-        padding: const EdgeInsets.all(14),
+        width: 248,
+        height: 132,
+        padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
           color: p.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: doneToday
-              ? Border.all(color: p.accent.withValues(alpha: 0.45), width: 1.2)
-              : null,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: doneToday ? p.accent.withValues(alpha: 0.5) : p.track,
+            width: doneToday ? 1.3 : 1.0,
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                if (doneToday)
+                Expanded(
+                  child: Text(
+                    routine.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                if (doneToday) ...[
+                  const SizedBox(width: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
+                      horizontal: 7,
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
@@ -546,28 +518,43 @@ class _WorkoutTabState extends State<WorkoutTab> {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      'Done today',
+                      'Done',
                       style: TextStyle(
                         color: p.accent,
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                  )
-                else
-                  Expanded(
+                  ),
+                ],
+              ],
+            ),
+            const Spacer(),
+            Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.surfaceHigh,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                     child: Text(
-                      '${routine.items.length} exercises  •  ${routine.totalSets} sets',
+                      '${routine.items.length} ex  •  ${routine.totalSets} sets',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: p.textMuted,
                         fontSize: 11,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                if (doneToday) const Spacer(),
+                ),
+                const SizedBox(width: 8),
                 PressScale(
                   scale: 0.88,
                   onTap: () {
@@ -575,42 +562,24 @@ class _WorkoutTabState extends State<WorkoutTab> {
                     launchRoutineWithConfirm(context, routine);
                   },
                   child: Container(
-                    width: 28,
-                    height: 28,
+                    width: 32,
+                    height: 32,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: doneToday ? p.surfaceHigh : p.accent,
-                      shape: BoxShape.circle,
+                      borderRadius: BorderRadius.circular(11),
                     ),
                     child: Icon(
                       doneToday
                           ? Icons.check_rounded
                           : Icons.play_arrow_rounded,
-                      size: 16,
+                      size: 17,
                       color: doneToday ? p.accent : p.onAccent,
                     ),
                   ),
                 ),
               ],
             ),
-            const Spacer(),
-            Text(
-              routine.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: p.textPrimary,
-                fontSize: 15,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-            if (doneToday) ...[
-              const SizedBox(height: 2),
-              Text(
-                '${routine.items.length} exercises  •  ${routine.totalSets} sets',
-                style: TextStyle(color: p.textMuted, fontSize: 11),
-              ),
-            ],
           ],
         ),
       ),
@@ -618,170 +587,242 @@ class _WorkoutTabState extends State<WorkoutTab> {
   }
 
   Widget _readyPlansSection(List<HomePlan> plans) {
+    final screenW = MediaQuery.sizeOf(context).width.clamp(320.0, 480.0);
+    // Right side thoda peek dikhane ke liye card width + left offset balance
+    final cardWidth = (screenW - 64).clamp(276.0, 344.0);
+    const cardHeight = 222.0;
+    const gap = 12.0;
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Text(
-            'HOME PLANS',
-            style: TextStyle(
-              color: p.textMuted,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.2,
+        SizedBox(
+          height: cardHeight + 4,
+          child: ListView.separated(
+            controller: _planScrollController,
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(28, 2, 20, 2),
+            itemCount: plans.length,
+            separatorBuilder: (_, _) => const SizedBox(width: gap),
+            itemBuilder: (context, i) => _featuredPlanCard(
+              plans[i],
+              width: cardWidth,
+              height: cardHeight,
             ),
           ),
         ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 174,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            itemCount: plans.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
-            itemBuilder: (context, i) => _planCard(plans[i]),
-          ),
-        ),
+        if (plans.length > 1) ...[
+          const SizedBox(height: 10),
+          _planDots(plans.length, cardWidth + gap),
+        ],
       ],
     );
   }
 
-  Widget _planCard(HomePlan plan) {
+  Widget _planDots(int count, double stepWidth) {
+    return AnimatedBuilder(
+      animation: _planScrollController,
+      builder: (context, _) {
+        final offset = _planScrollController.hasClients
+            ? _planScrollController.offset
+            : 0.0;
+        final active = (offset / stepWidth).round().clamp(0, count - 1);
+
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(count, (i) {
+            final isOn = i == active;
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: isOn ? 20 : 6,
+              height: 5,
+              decoration: BoxDecoration(
+                color: isOn ? p.accent : p.textDim.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(999),
+              ),
+            );
+          }),
+        );
+      },
+    );
+  }
+
+  Widget _featuredPlanCard(
+    HomePlan plan, {
+    required double width,
+    required double height,
+  }) {
     final cover = plan.exercises.isEmpty || plan.exercises.first.imageUrls.isEmpty
         ? null
         : plan.exercises.first.imageUrls.first;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return PressScale(
-      scale: 0.96,
+      scale: 0.97,
       onTap: () {
         SettingsStore.hapticSelection();
         showHomePlanSheet(context, plan);
       },
       child: Container(
-        width: 210,
-        clipBehavior: Clip.antiAlias,
+        width: width,
+        height: height,
         decoration: BoxDecoration(
           color: p.surface,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: isDark
+              ? null
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              height: 96,
-              width: double.infinity,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ExerciseImage(url: cover, cacheWidth: 320),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.black.withValues(alpha: 0.15),
-                          Colors.black.withValues(alpha: 0.55),
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: p.track),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ExerciseImage(url: cover, cacheWidth: 520),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: isDark ? const [0.0, 0.42, 1.0] : const [0.0, 0.50, 1.0],
+                  colors: isDark
+                      ? [
+                          Colors.black.withValues(alpha: 0.20),
+                          Colors.black.withValues(alpha: 0.35),
+                          Colors.black.withValues(alpha: 0.90),
+                        ]
+                      : [
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.14),
+                          Colors.black.withValues(alpha: 0.74),
                         ],
-                      ),
-                    ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 12,
+              right: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.black.withValues(alpha: 0.56)
+                      : Colors.white.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '~${plan.approxMinutes} min',
+                  style: TextStyle(
+                    color: isDark ? Colors.white : p.textPrimary,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
                   ),
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        plan.equipmentTag,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Positioned(
+              left: 16,
+              right: 14,
+              bottom: 14,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          plan.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.3,
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 3),
+                        Text(
+                          plan.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.8),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  Positioned(
-                    right: 10,
-                    bottom: 8,
-                    child: Text(
-                      '~${plan.approxMinutes} min',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                      ),
+                  const SizedBox(width: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Open',
+                          style: TextStyle(
+                            color: Colors.black,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        SizedBox(width: 4),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 14,
+                          color: Colors.black,
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      plan.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: p.textPrimary,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${plan.exercises.length} exercises  •  ${plan.subtitle}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.textMuted, fontSize: 11),
-                    ),
-                  ],
-                ),
-              ),
-            ),
           ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _sectionTitle(String name, int count) {
-    return Row(
-      children: [
-        Text(
-          name.toUpperCase(),
-          style: TextStyle(
-            color: p.textMuted,
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.2,
-          ),
-        ),
-        const Spacer(),
-        Text(
-          '$count',
-          style: TextStyle(
-            color: p.textMuted,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
+  Widget _sectionTitle(String name) {
+    return Text(
+      name.toUpperCase(),
+      style: TextStyle(
+        color: p.textMuted,
+        fontSize: 11,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1.2,
+      ),
     );
   }
 
@@ -895,65 +936,102 @@ class _ExerciseCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final thumb = exercise.imageUrls.isEmpty ? null : exercise.imageUrls.first;
 
     return PressScale(
-      scale: 0.96,
+      scale: 0.97,
       onTap: () => showExerciseDetail(context, exercise),
-      child: Container(
-        clipBehavior: Clip.antiAlias,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        height: 196,
         decoration: BoxDecoration(
           color: p.surface,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ExerciseImage(url: thumb, cacheWidth: 240),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: GestureDetector(
-                      onTap: () {
-                        SettingsStore.hapticSelection();
-                        ExerciseStore.toggleFavorite(exercise.id);
-                      },
-                      child: Container(
-                        width: 30,
-                        height: 30,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.45),
-                          shape: BoxShape.circle,
-                        ),
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 240),
-                          switchInCurve: Curves.elasticOut,
-                          transitionBuilder: (child, anim) =>
-                              ScaleTransition(scale: anim, child: child),
-                          child: Icon(
-                            isFav
-                                ? Icons.favorite_rounded
-                                : Icons.favorite_border_rounded,
-                            key: ValueKey<bool>(isFav),
-                            size: 15,
-                            color: isFav ? p.accent : Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: isDark
+              ? null
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
                   ),
                 ],
+        ),
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: inToday ? p.accent.withValues(alpha: 0.6) : p.track,
+            width: inToday ? 1.4 : 1.0,
+          ),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ExerciseImage(url: thumb, cacheWidth: 520),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: isDark ? const [0.0, 0.42, 1.0] : const [0.0, 0.50, 1.0],
+                  colors: isDark
+                      ? [
+                          Colors.black.withValues(alpha: 0.18),
+                          Colors.black.withValues(alpha: 0.35),
+                          Colors.black.withValues(alpha: 0.90),
+                        ]
+                      : [
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.14),
+                          Colors.black.withValues(alpha: 0.74),
+                        ],
+                ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+            Positioned(
+              top: 12,
+              right: 12,
+              child: GestureDetector(
+                onTap: () {
+                  SettingsStore.hapticSelection();
+                  ExerciseStore.toggleFavorite(exercise.id);
+                },
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? Colors.black.withValues(alpha: 0.48)
+                        : Colors.white.withValues(alpha: 0.92),
+                    shape: BoxShape.circle,
+                  ),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 240),
+                    switchInCurve: Curves.elasticOut,
+                    transitionBuilder: (child, anim) =>
+                        ScaleTransition(scale: anim, child: child),
+                    child: Icon(
+                      isFav ? IconsaxPlusBold.heart : IconsaxPlusLinear.heart,
+                      key: ValueKey<bool>(isFav),
+                      size: 16,
+                      color: isFav
+                          ? const Color(0xFFFF4D67)
+                          : (isDark ? Colors.white : p.textPrimary),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 16,
+              right: 14,
+              bottom: 14,
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
                     child: Column(
@@ -964,24 +1042,29 @@ class _ExerciseCard extends StatelessWidget {
                           exercise.name,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: p.textPrimary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            height: 1.2,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.2,
+                            height: 1.15,
                           ),
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '${exercise.group} • ${exercise.equipmentLabel}',
+                          exercise.equipmentLabel,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: p.textMuted, fontSize: 11),
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.78),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   PressScale(
                     scale: 0.9,
                     onTap: () {
@@ -989,18 +1072,30 @@ class _ExerciseCard extends StatelessWidget {
                       ExerciseStore.toggleToday(exercise.id);
                     },
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      width: 32,
-                      height: 32,
+                      duration: const Duration(milliseconds: 220),
+                      width: 38,
+                      height: 38,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: inToday ? p.accent : p.surfaceHigh,
-                        shape: BoxShape.circle,
+                        color: inToday
+                            ? p.accent
+                            : (isDark
+                                ? Colors.white.withValues(alpha: 0.2)
+                                : Colors.white.withValues(alpha: 0.92)),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Icon(
-                        inToday ? Icons.check_rounded : Icons.add_rounded,
-                        size: 17,
-                        color: inToday ? p.onAccent : p.textPrimary,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 200),
+                        transitionBuilder: (child, anim) =>
+                            ScaleTransition(scale: anim, child: child),
+                        child: Icon(
+                          inToday ? Icons.check_rounded : Icons.add_rounded,
+                          key: ValueKey<bool>(inToday),
+                          size: 20,
+                          color: inToday
+                              ? p.onAccent
+                              : (isDark ? Colors.white : p.textPrimary),
+                        ),
                       ),
                     ),
                   ),
@@ -1008,6 +1103,7 @@ class _ExerciseCard extends StatelessWidget {
               ),
             ),
           ],
+          ),
         ),
       ),
     );
@@ -1078,110 +1174,23 @@ class _PulseSkeletonState extends State<_PulseSkeleton>
           ),
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            sliver: SliverGrid(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 0.78,
-              ),
+            sliver: SliverList(
               delegate: SliverChildBuilderDelegate(
-                (context, i) => Container(
-                  decoration: BoxDecoration(
-                    color: p.surface,
-                    borderRadius: BorderRadius.circular(20),
+                (context, i) => Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Container(
+                    height: 196,
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(24),
+                    ),
                   ),
                 ),
-                childCount: 6,
+                childCount: 4,
               ),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _QuickWorkoutBuilder extends StatelessWidget {
-  final List<Exercise> all;
-  final bool bodyOnlyFilter;
-
-  const _QuickWorkoutBuilder({
-    required this.all,
-    required this.bodyOnlyFilter,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-
-    return PressScale(
-      scale: 0.98,
-      onTap: () {
-        SettingsStore.hapticSelection();
-        showQuickMixSheet(context, all, initialBodyOnly: bodyOnlyFilter);
-      },
-      child: GlassCard(
-        radius: 20,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: p.accent.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                Icons.auto_awesome_rounded,
-                size: 19,
-                color: p.accent,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Quick Mix',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: p.textPrimary,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
-                    'Auto-build a 10–20 min session',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: p.textMuted, fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: p.accent,
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: Text(
-                'Build',
-                style: TextStyle(
-                  color: p.onAccent,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
