@@ -769,23 +769,35 @@ class _ReminderCardState extends State<_ReminderCard>
     }
   }
 
-  Future<void> _toggle(bool next) async {
-    SettingsStore.hapticSelection();
-    if (next) {
-      final ok = await ReminderService.requestPermission();
-      if (!ok) {
+  Future<void> _enableWithPermission({bool openSettingsIfDenied = false}) async {
+    final granted = await ReminderService.requestPermission();
+    if (!granted) {
+      if (openSettingsIfDenied) {
+        await ReminderService.openNotificationSettings();
+      } else {
         _showMsg(
           ReminderService.isReady
-              ? 'Notifications are off in Phone Settings.'
+              ? 'Allow notifications in Phone Settings to receive reminders.'
               : 'Full app rebuild needed (stop & run flutter run).',
         );
       }
+      return;
     }
-    SettingsStore.reminderEnabled.value = next;
+    SettingsStore.reminderEnabled.value = true;
     final scheduled = await ReminderService.syncFromSettings();
-    if (next && !scheduled) {
+    if (!scheduled) {
       _showMsg('Could not schedule reminder yet — rebuild & reinstall app.');
     }
+  }
+
+  Future<void> _toggle(bool next) async {
+    SettingsStore.hapticSelection();
+    if (next) {
+      await _enableWithPermission(openSettingsIfDenied: true);
+      return;
+    }
+    SettingsStore.reminderEnabled.value = false;
+    await ReminderService.syncFromSettings();
   }
 
   @override
@@ -803,6 +815,7 @@ class _ReminderCardState extends State<_ReminderCard>
       builder: (context, _) {
         final enabled = SettingsStore.reminderEnabled.value;
         final notifOk = ReminderService.notificationsAllowed.value;
+        final isOn = enabled && notifOk;
         final hour = SettingsStore.reminderHour.value;
         final minute = SettingsStore.reminderMinute.value;
         final use24 = SettingsStore.use24Hour.value;
@@ -821,7 +834,7 @@ class _ReminderCardState extends State<_ReminderCard>
                     width: 38,
                     height: 38,
                     decoration: BoxDecoration(
-                      color: enabled
+                      color: isOn
                           ? p.accent.withValues(alpha: 0.14)
                           : p.surfaceHigh,
                       borderRadius: BorderRadius.circular(12),
@@ -833,12 +846,12 @@ class _ReminderCardState extends State<_ReminderCard>
                       transitionBuilder: (child, anim) =>
                           ScaleTransition(scale: anim, child: child),
                       child: Icon(
-                        enabled && notifOk
+                        isOn
                             ? IconsaxPlusBold.notification
                             : IconsaxPlusLinear.notification,
-                        key: ValueKey<bool>(enabled && notifOk),
+                        key: ValueKey<bool>(isOn),
                         size: 19,
-                        color: enabled && notifOk ? p.accent : p.textMuted,
+                        color: isOn ? p.accent : p.textMuted,
                       ),
                     ),
                   ),
@@ -858,19 +871,19 @@ class _ReminderCardState extends State<_ReminderCard>
                         ),
                         const SizedBox(height: 2),
                         GestureDetector(
-                          onTap: enabled && !notifOk
-                              ? ReminderService.openNotificationSettings
+                          onTap: !notifOk
+                              ? () => _enableWithPermission(
+                                    openSettingsIfDenied: true,
+                                  )
                               : null,
                           child: Text(
                             !enabled
                                 ? 'Never miss your daily home session'
                                 : (!notifOk
-                                    ? 'Notifications blocked — tap to enable'
+                                    ? 'Tap switch or here to allow notifications'
                                     : '${cd.dayLabel} • in ${cd.inLabel}'),
                             style: TextStyle(
-                              color: enabled && !notifOk
-                                  ? const Color(0xFFE5484D)
-                                  : p.textMuted,
+                              color: p.textMuted,
                               fontSize: 12,
                             ),
                           ),
@@ -880,8 +893,8 @@ class _ReminderCardState extends State<_ReminderCard>
                   ),
                   const SizedBox(width: 8),
                   GestureDetector(
-                    onTap: () => _toggle(!enabled),
-                    child: _PillSwitch(enabled: enabled),
+                    onTap: () => _toggle(!isOn),
+                    child: _PillSwitch(enabled: isOn),
                   ),
                 ],
               ),
@@ -904,7 +917,7 @@ class _ReminderCardState extends State<_ReminderCard>
                         child: Text(
                           timeLabel,
                           style: TextStyle(
-                            color: enabled ? p.textPrimary : p.textMuted,
+                            color: isOn ? p.textPrimary : p.textMuted,
                             fontSize: 26,
                             fontWeight: FontWeight.w900,
                             letterSpacing: -0.5,

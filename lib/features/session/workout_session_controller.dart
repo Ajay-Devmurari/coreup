@@ -31,17 +31,35 @@ class WorkoutSessionController extends ChangeNotifier {
   int _restMs = 0;
   int _restTotalMs = SettingsStore.restSeconds.value * 1000;
 
+  // Per-set exercise countdown timer (timed holds ya optional custom timer)
+  bool setTimed = false;
+  int _customTimerSec = 0;
+  int _setLeftMs = 0;
+  int _setTotalMs = 0;
+
   WorkoutSessionController({
     required this.plan,
     required Map<String, int> bestReps,
     Map<String, double> bestWeights = const {},
   })  : _best = Map<String, int>.from(bestReps),
         _bestWeight = Map<String, double>.from(bestWeights),
-        _exerciseMs = List<int>.filled(plan.length, 0);
+        _exerciseMs = List<int>.filled(plan.length, 0) {
+    _prepareCurrentSetTimer();
+  }
 
   PlannedExercise get current => plan[exerciseIndex];
 
   SetLog get currentSet => current.logs[setIndex];
+
+  bool get isTimedSet => setTimed;
+
+  int get setTimerTargetSeconds =>
+      current.timed ? currentSet.reps : _customTimerSec;
+
+  int get setSecondsLeft => (_setLeftMs / 1000).ceil();
+
+  double get setCountdownProgress =>
+      _setTotalMs <= 0 ? 0 : (_setLeftMs / _setTotalMs).clamp(0.0, 1.0);
 
   int get totalSets => plan.fold(0, (a, p) => a + p.logs.length);
 
@@ -92,8 +110,33 @@ class WorkoutSessionController extends ChangeNotifier {
         SettingsStore.hapticMedium();
         SettingsStore.playRestAlert();
       }
+    } else if (started && !resting && !paused && setTimed && _setLeftMs > 0) {
+      _setLeftMs -= 200;
+      if (_setLeftMs <= 0) {
+        _setLeftMs = 0;
+        SettingsStore.playRestAlert();
+        completeSet();
+        return;
+      }
     }
     notifyListeners();
+  }
+
+  void _prepareCurrentSetTimer() {
+    if (plan.isEmpty) return;
+    if (current.timed) {
+      setTimed = true;
+      _setTotalMs = (currentSet.reps * 1000).clamp(0, 300000);
+      _setLeftMs = _setTotalMs;
+    } else if (_customTimerSec > 0) {
+      setTimed = true;
+      _setTotalMs = _customTimerSec * 1000;
+      _setLeftMs = _setTotalMs;
+    } else {
+      setTimed = false;
+      _setTotalMs = 0;
+      _setLeftMs = 0;
+    }
   }
 
   // Work watch chalao ya roko. Chalne ki condition: started, rest nahi, pause nahi, khatam nahi.
@@ -115,8 +158,41 @@ class WorkoutSessionController extends ChangeNotifier {
 
   void adjustReps(int delta) {
     final step = current.timed ? 5 : 1;
-    final v = currentSet.reps + delta * step;
-    currentSet.reps = v < 0 ? 0 : (v > 999 ? 999 : v);
+    final minVal = current.timed ? 5 : 0;
+    final maxVal = current.timed ? 300 : 999;
+    final v = (currentSet.reps + delta * step).clamp(minVal, maxVal);
+    currentSet.reps = v;
+    if (current.timed) {
+      _setTotalMs = v * 1000;
+      _setLeftMs = _setTotalMs;
+    }
+    notifyListeners();
+  }
+
+  void setExerciseTimerSeconds(int seconds) {
+    final safe = seconds.clamp(0, 300);
+    if (current.timed) {
+      final holdSec = safe < 5 ? 5 : safe;
+      currentSet.reps = holdSec;
+      setTimed = true;
+      _setTotalMs = holdSec * 1000;
+      _setLeftMs = _setTotalMs;
+    } else {
+      _customTimerSec = safe;
+      setTimed = safe > 0;
+      _setTotalMs = safe * 1000;
+      _setLeftMs = _setTotalMs;
+    }
+    notifyListeners();
+  }
+
+  void adjustActiveSetSeconds(int delta) {
+    if (!setTimed) return;
+    final nextSec = (setSecondsLeft + delta).clamp(5, 300);
+    if (current.timed) currentSet.reps = nextSec;
+    if (!current.timed) _customTimerSec = nextSec;
+    _setLeftMs = nextSec * 1000;
+    if (_setLeftMs > _setTotalMs) _setTotalMs = _setLeftMs;
     notifyListeners();
   }
 
@@ -173,11 +249,14 @@ class WorkoutSessionController extends ChangeNotifier {
 
     if (setIndex < ex.logs.length - 1) {
       setIndex++;
-      _startRest();
+      _prepareCurrentSetTimer();
+      _startRestOrContinue();
     } else if (exerciseIndex < plan.length - 1) {
       exerciseIndex++;
       setIndex = 0;
-      _startRest();
+      _customTimerSec = 0;
+      _prepareCurrentSetTimer();
+      _startRestOrContinue();
     } else {
       _finish();
     }
@@ -187,15 +266,41 @@ class WorkoutSessionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _startRest() {
+  void _startRestOrContinue() {
+    if (restSeconds <= 0) {
+      resting = false;
+      _restTotalMs = 0;
+      _restMs = 0;
+      return;
+    }
     resting = true;
     _restTotalMs = restSeconds * 1000;
     _restMs = _restTotalMs;
   }
 
+  void setRestDuration(int seconds) {
+    final safe = seconds.clamp(0, 300);
+    SettingsStore.restSeconds.value = safe;
+    if (resting) {
+      if (safe <= 0) {
+        skipRest();
+        return;
+      }
+      _restTotalMs = safe * 1000;
+      _restMs = _restTotalMs;
+    }
+    notifyListeners();
+  }
+
   void addRest(int seconds) {
-    _restMs += seconds * 1000;
-    _restTotalMs += seconds * 1000;
+    if (!resting) return;
+    final nextMs = _restMs + seconds * 1000;
+    if (nextMs <= 0) {
+      skipRest();
+      return;
+    }
+    _restMs = nextMs.clamp(1000, 600000);
+    if (_restMs > _restTotalMs) _restTotalMs = _restMs;
     notifyListeners();
   }
 

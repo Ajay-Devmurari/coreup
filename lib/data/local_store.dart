@@ -138,7 +138,7 @@ class LocalStore {
 
   static void _restoreSettings(SharedPreferences prefs) {
     final rest = prefs.getInt(_kRestSeconds);
-    if (rest != null && SettingsStore.restOptions.contains(rest)) {
+    if (rest != null && rest >= 0 && rest <= 300) {
       SettingsStore.restSeconds.value = rest;
     }
     final haptics = prefs.getBool(_kHaptics);
@@ -664,7 +664,7 @@ class LocalStore {
         AppThemeController.mode.value = ThemeMode.dark;
       }
       final rest = (s['restSeconds'] as num?)?.toInt();
-      if (rest != null && SettingsStore.restOptions.contains(rest)) {
+      if (rest != null && rest >= 0 && rest <= 300) {
         SettingsStore.restSeconds.value = rest;
       }
       if (s['haptics'] is bool) {

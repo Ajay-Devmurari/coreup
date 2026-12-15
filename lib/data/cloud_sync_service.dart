@@ -10,6 +10,7 @@ import 'profile_store.dart';
 import 'reminder_service.dart';
 import 'routine_store.dart';
 import 'session_store.dart';
+import 'settings_store.dart';
 
 enum CloudSyncStatus {
   signedOut,
@@ -223,7 +224,7 @@ create policy "Users update own sync state"
       if (shouldApplyLocally) {
         LocalStore.applySyncPayload(finalPayload, syncedAt: nowUtc);
         if (ReminderService.isReady) {
-          unawaited(ReminderService.syncFromSettings());
+          unawaited(_restoreReminderPermissionAndSchedule());
         }
       } else {
         LocalStore.setLastCloudSyncAt(nowUtc);
@@ -472,6 +473,15 @@ create policy "Users update own sync state"
       'bonusDate': bonusDate,
       'bonusTotal': bonusTotal,
     };
+  }
+
+  static Future<void> _restoreReminderPermissionAndSchedule() async {
+    await ReminderService.refreshAllStatuses();
+    if (SettingsStore.reminderEnabled.value &&
+        !ReminderService.notificationsAllowed.value) {
+      await ReminderService.requestPermission();
+    }
+    await ReminderService.syncFromSettings();
   }
 
   static bool _hasNoWorkoutData(Map<String, dynamic> p) {

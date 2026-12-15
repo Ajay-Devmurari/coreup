@@ -18,8 +18,14 @@ import 'workout_summary_screen.dart';
 class WorkoutSessionScreen extends StatefulWidget {
   final List<PlannedExercise> plan;
   final String? routineId;
+  final VoidCallback? onCompleted;
 
-  const WorkoutSessionScreen({super.key, required this.plan, this.routineId});
+  const WorkoutSessionScreen({
+    super.key,
+    required this.plan,
+    this.routineId,
+    this.onCompleted,
+  });
 
   @override
   State<WorkoutSessionScreen> createState() => _WorkoutSessionScreenState();
@@ -76,6 +82,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
         completedIds.length >= widget.plan.length) {
       RoutineStore.markDoneToday(widget.routineId!);
     }
+    widget.onCompleted?.call();
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
@@ -127,49 +134,58 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: ListenableBuilder(
-          listenable: _c,
-          builder: (context, _) {
-            final p = context.pal;
+    final topPad = MediaQuery.paddingOf(context).top;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
 
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-              child: Column(
-                children: [
-                  _topBar(p),
-                  const SizedBox(height: 14),
-                  _progressBar(p),
-                  const SizedBox(height: 18),
-                  Expanded(
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 380),
-                      switchInCurve: Curves.easeOutCubic,
-                      switchOutCurve: Curves.easeInCubic,
-                      transitionBuilder: (child, anim) => FadeTransition(
-                        opacity: anim,
-                        child: ScaleTransition(
-                          scale: Tween<double>(begin: 0.97, end: 1)
-                              .animate(anim),
-                          child: child,
-                        ),
-                      ),
-                      child: _c.resting ? _restView(p) : _workView(p),
-                    ),
+    return Scaffold(
+      body: ListenableBuilder(
+        listenable: _c,
+        builder: (context, _) {
+          final p = context.pal;
+
+          return Column(
+            children: [
+              if (_c.resting)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(20, topPad + 8, 20, 14),
+                  child: Column(
+                    children: [
+                      _topBar(p),
+                      const SizedBox(height: 14),
+                      _progressBar(p),
+                    ],
                   ),
-                  const SizedBox(height: 14),
-                  _bottom(),
-                ],
+                ),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 360),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: child,
+                  ),
+                  child: _c.resting
+                      ? Padding(
+                          key: ValueKey('rest-${_c.exerciseIndex}-${_c.setIndex}'),
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: _restView(p),
+                        )
+                      : _workView(p, topPad: topPad),
+                ),
               ),
-            );
-          },
-        ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(20, 10, 20, bottomPad + 16),
+                child: _bottom(),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _topBar(AppPalette p) {
+  Widget _topBar(AppPalette p, {bool overlay = false}) {
     final waitingStart = !_c.started;
     final badgeText = waitingStart
         ? 'READY'
@@ -177,19 +193,28 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
 
     return Row(
       children: [
-        _RoundIcon(icon: Icons.close_rounded, onTap: _confirmEnd),
+        _RoundIcon(
+          icon: Icons.close_rounded,
+          onTap: _confirmEnd,
+          bgColor: overlay ? Colors.black.withValues(alpha: 0.45) : null,
+          fgColor: overlay ? Colors.white : null,
+        ),
         Expanded(
           child: Center(
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
               decoration: BoxDecoration(
-                color: p.surface,
+                color: overlay
+                    ? Colors.black.withValues(alpha: 0.48)
+                    : p.surface,
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(
-                  color: waitingStart || _c.paused
-                      ? p.track
-                      : p.accent.withValues(alpha: 0.22),
+                  color: overlay
+                      ? Colors.white.withValues(alpha: 0.16)
+                      : (waitingStart || _c.paused
+                            ? p.track
+                            : p.accent.withValues(alpha: 0.22)),
                 ),
               ),
               child: Row(
@@ -200,14 +225,20 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                     height: 7,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: waitingStart || _c.paused ? p.textDim : p.accent,
+                      color: overlay
+                          ? (waitingStart || _c.paused
+                                ? Colors.white54
+                                : Colors.white)
+                          : (waitingStart || _c.paused ? p.textDim : p.accent),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Text(
                     mmss(_c.elapsedSeconds),
                     style: TextStyle(
-                      color: waitingStart ? p.textMuted : p.textPrimary,
+                      color: overlay
+                          ? Colors.white
+                          : (waitingStart ? p.textMuted : p.textPrimary),
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -218,7 +249,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                     Text(
                       badgeText,
                       style: TextStyle(
-                        color: p.textMuted,
+                        color: overlay ? Colors.white70 : p.textMuted,
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 1.0,
@@ -235,13 +266,15 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
               ? Icons.play_arrow_rounded
               : Icons.pause_rounded,
           onTap: _c.togglePause,
+          bgColor: overlay ? Colors.black.withValues(alpha: 0.45) : null,
+          fgColor: overlay ? Colors.white : null,
         ),
       ],
     );
   }
 
   // Har set ek segment: done accent, current halka accent, baaki dim
-  Widget _progressBar(AppPalette p) {
+  Widget _progressBar(AppPalette p, {bool overlay = false}) {
     final total = _c.totalSets;
     final done = _c.doneSets;
 
@@ -252,13 +285,19 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 350),
               curve: Curves.easeOutCubic,
-              height: 6,
+              height: 5,
               decoration: BoxDecoration(
-                color: i < done
-                    ? p.accent
-                    : (i == done
-                    ? p.accent.withValues(alpha: 0.4)
-                    : p.surfaceHigh),
+                color: overlay
+                    ? (i < done
+                          ? Colors.white
+                          : (i == done
+                                ? Colors.white.withValues(alpha: 0.55)
+                                : Colors.white.withValues(alpha: 0.22)))
+                    : (i < done
+                          ? p.accent
+                          : (i == done
+                                ? p.accent.withValues(alpha: 0.4)
+                                : p.surfaceHigh)),
                 borderRadius: BorderRadius.circular(4),
               ),
             ),
@@ -269,21 +308,39 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
     );
   }
 
-  Widget _workView(AppPalette p) {
+  Widget _workView(AppPalette p, {required double topPad}) {
     final ex = _c.current;
     final reps = _c.currentSet.reps;
+    final heroHeight = (MediaQuery.sizeOf(context).height * 0.38).clamp(
+      270.0,
+      360.0,
+    );
 
     return SingleChildScrollView(
       key: ValueKey('work-${_c.exerciseIndex}-${_c.setIndex}'),
       physics: const BouncingScrollPhysics(),
       child: Column(
         children: [
-          ExerciseCarousel(
+          _FullBleedExerciseHero(
             key: ValueKey('img-${_c.exerciseIndex}'),
             urls: ex.exercise.imageUrls,
-            height: 220,
+            height: heroHeight + topPad,
+            topOverlay: Padding(
+              padding: EdgeInsets.fromLTRB(16, topPad + 8, 16, 0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _topBar(p, overlay: true),
+                  const SizedBox(height: 12),
+                  _progressBar(p, overlay: true),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 18),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+            child: Column(
+              children: [
           Text(
             ex.name,
             textAlign: TextAlign.center,
@@ -382,31 +439,43 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                 size: 52,
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  _c.adjustReps(-1);
+                  if (ex.timed && _c.started) {
+                    _c.adjustActiveSetSeconds(-5);
+                  } else {
+                    _c.adjustReps(-1);
+                  }
                 },
               ),
               const SizedBox(width: 26),
               SizedBox(
-                width: 120,
+                width: 132,
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 220),
                   transitionBuilder: (child, anim) =>
                       ScaleTransition(scale: anim, child: child),
                   child: Column(
-                    key: ValueKey(reps),
+                    key: ValueKey(
+                      ex.timed && _c.started ? _c.setSecondsLeft : reps,
+                    ),
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '$reps',
+                        ex.timed
+                            ? mmss(_c.started ? _c.setSecondsLeft : reps)
+                            : '$reps',
                         style: TextStyle(
                           color: p.textPrimary,
-                          fontSize: 72,
+                          fontSize: ex.timed ? 54 : 72,
                           fontWeight: FontWeight.w900,
                           height: 1,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
+                      const SizedBox(height: 2),
                       Text(
-                        ex.unit,
+                        ex.timed
+                            ? (_c.started ? 'remaining' : 'exercise time')
+                            : ex.unit,
                         style: TextStyle(color: p.textMuted, fontSize: 13),
                       ),
                     ],
@@ -419,18 +488,326 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                 size: 52,
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  _c.adjustReps(1);
+                  if (ex.timed && _c.started) {
+                    _c.adjustActiveSetSeconds(5);
+                  } else {
+                    _c.adjustReps(1);
+                  }
                 },
               ),
             ],
           ),
+          if (_c.isTimedSet && (_c.started || !ex.timed)) ...[
+            const SizedBox(height: 14),
+            _exerciseCountdownStrip(p, isHold: ex.timed),
+          ],
           const SizedBox(height: 14),
           _weightStepper(p, _c.currentSet.weight),
+          const SizedBox(height: 10),
+          _timingControlsRow(context, p, ex),
           const SizedBox(height: 10),
           _noteChip(context, p, ex.name),
           const SizedBox(height: 18),
           _FormCues(steps: ex.exercise.instructions),
+              ],
+            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _exerciseCountdownStrip(AppPalette p, {required bool isHold}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: p.track),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Icon(Icons.timer_outlined, size: 15, color: p.accent),
+              const SizedBox(width: 6),
+              Text(
+                isHold ? 'Hold timer' : 'Set timer',
+                style: TextStyle(
+                  color: p.textMuted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const Spacer(),
+              if (!isHold) ...[
+                _miniStep(p, '-5s', () => _c.adjustActiveSetSeconds(-5)),
+                const SizedBox(width: 6),
+                Text(
+                  mmss(_c.setSecondsLeft),
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w900,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                _miniStep(p, '+5s', () => _c.adjustActiveSetSeconds(5)),
+              ] else
+                Text(
+                  'Auto-completes at 00:00',
+                  style: TextStyle(color: p.textMuted, fontSize: 11),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: _c.setCountdownProgress,
+              minHeight: 5,
+              backgroundColor: p.surfaceHigh,
+              color: p.accent,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _miniStep(AppPalette p, String label, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: () {
+        SettingsStore.hapticSelection();
+        onTap();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: p.surfaceHigh,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: p.accent,
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _timingControlsRow(
+    BuildContext context,
+    AppPalette p,
+    PlannedExercise ex,
+  ) {
+    final timerVal = _c.setTimerTargetSeconds;
+    final restVal = _c.restSeconds;
+
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        _timingPill(
+          p,
+          icon: Icons.timer_outlined,
+          label: ex.timed
+              ? 'Hold ${timerVal}s'
+              : (timerVal > 0 ? 'Timer ${timerVal}s' : 'Set timer: Off'),
+          active: _c.isTimedSet,
+          onTap: () => _openTimerSheet(context, forExercise: true),
+        ),
+        _timingPill(
+          p,
+          icon: Icons.hourglass_bottom_rounded,
+          label: restVal <= 0 ? 'Rest: Off' : 'Rest ${restVal}s',
+          active: restVal > 0,
+          onTap: () => _openTimerSheet(context, forExercise: false),
+        ),
+      ],
+    );
+  }
+
+  Widget _timingPill(
+    AppPalette p, {
+    required IconData icon,
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return PressScale(
+      scale: 0.96,
+      onTap: () {
+        SettingsStore.hapticSelection();
+        onTap();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: p.surfaceHigh,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: active ? p.accent.withValues(alpha: 0.35) : p.track,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: active ? p.accent : p.textMuted),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: p.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openTimerSheet(
+    BuildContext context, {
+    required bool forExercise,
+  }) async {
+    final p = context.pal;
+    final isHold = _c.current.timed;
+    final minAllowed = forExercise && isHold ? 5 : 0;
+    var temp = forExercise ? _c.setTimerTargetSeconds : _c.restSeconds;
+    if (temp < minAllowed) temp = minAllowed;
+
+    final presets = forExercise
+        ? (isHold ? const [20, 30, 45, 60, 90] : const [0, 20, 30, 45, 60, 90])
+        : const [0, 15, 30, 45, 60, 90, 120];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Container(
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(26),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  forExercise ? 'Exercise timer' : 'Rest duration',
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  forExercise
+                      ? 'Set apna custom countdown timer — 0 hone par auto set done.'
+                      : 'Har set ke baad kitna rest chahiye (0s = koi rest nahi).',
+                  style: TextStyle(color: p.textMuted, fontSize: 12),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _RoundIcon(
+                      icon: Icons.remove_rounded,
+                      size: 42,
+                      onTap: () {
+                        SettingsStore.hapticSelection();
+                        setSheet(() {
+                          temp = (temp - 5).clamp(minAllowed, 300);
+                        });
+                      },
+                    ),
+                    SizedBox(
+                      width: 110,
+                      child: Center(
+                        child: Text(
+                          temp == 0 ? 'Off' : '${temp}s',
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 28,
+                            fontWeight: FontWeight.w900,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                    _RoundIcon(
+                      icon: Icons.add_rounded,
+                      size: 42,
+                      onTap: () {
+                        SettingsStore.hapticSelection();
+                        setSheet(() {
+                          temp = (temp + 5).clamp(minAllowed, 300);
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final v in presets)
+                      GestureDetector(
+                        onTap: () {
+                          SettingsStore.hapticSelection();
+                          setSheet(() => temp = v);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 13,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: temp == v ? p.accent : p.surfaceHigh,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            v == 0 ? 'Off' : '${v}s',
+                            style: TextStyle(
+                              color: temp == v ? p.onAccent : p.textPrimary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                _PressButton(
+                  label: 'Apply',
+                  onTap: () {
+                    if (forExercise) {
+                      _c.setExerciseTimerSeconds(temp);
+                    } else {
+                      _c.setRestDuration(temp);
+                    }
+                    Navigator.of(ctx).pop();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -561,11 +938,12 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                       ),
                     ),
                     Text(
-                      'REST',
+                      'REST BETWEEN SETS',
                       style: TextStyle(
                         color: p.textMuted,
-                        fontSize: 12,
-                        letterSpacing: 2,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.6,
                       ),
                     ),
                   ],
@@ -585,6 +963,14 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
             fontSize: 16,
             fontWeight: FontWeight.w700,
           ),
+        ),
+        const SizedBox(height: 14),
+        _timingPill(
+          p,
+          icon: Icons.tune_rounded,
+          label: 'Edit rest (${_c.restSeconds}s)',
+          active: false,
+          onTap: () => _openTimerSheet(context, forExercise: false),
         ),
       ],
     );
@@ -612,16 +998,24 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
         children: [
           Expanded(
             child: _PressButton(
-              label: '+15 sec',
+              label: '-10s',
               secondary: true,
-              onTap: () => _c.addRest(15),
+              onTap: () => _c.addRest(-10),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _PressButton(
+              label: '+10s',
+              secondary: true,
+              onTap: () => _c.addRest(10),
+            ),
+          ),
+          const SizedBox(width: 8),
           Expanded(
             flex: 2,
             child: _PressButton(
-              label: 'Skip rest',
+              label: 'Next set',
               icon: Icons.skip_next_rounded,
               onTap: _c.skipRest,
             ),
@@ -650,8 +1044,16 @@ class _RoundIcon extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   final double size;
+  final Color? bgColor;
+  final Color? fgColor;
 
-  const _RoundIcon({required this.icon, required this.onTap, this.size = 44});
+  const _RoundIcon({
+    required this.icon,
+    required this.onTap,
+    this.size = 44,
+    this.bgColor,
+    this.fgColor,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -662,8 +1064,15 @@ class _RoundIcon extends StatelessWidget {
       child: Container(
         width: size,
         height: size,
-        decoration: BoxDecoration(color: p.surfaceHigh, shape: BoxShape.circle),
-        child: Icon(icon, color: p.textPrimary, size: size * 0.46),
+        decoration: BoxDecoration(
+          color: bgColor ?? p.surfaceHigh,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          icon,
+          color: fgColor ?? p.textPrimary,
+          size: size * 0.46,
+        ),
       ),
     );
   }
@@ -859,4 +1268,178 @@ class _RestRingPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _RestRingPainter old) =>
       old.progress != progress || old.track != track || old.fg != fg;
+}
+
+class _FullBleedExerciseHero extends StatefulWidget {
+  final List<String> urls;
+  final double height;
+  final Widget topOverlay;
+
+  const _FullBleedExerciseHero({
+    super.key,
+    required this.urls,
+    required this.height,
+    required this.topOverlay,
+  });
+
+  @override
+  State<_FullBleedExerciseHero> createState() => _FullBleedExerciseHeroState();
+}
+
+class _FullBleedExerciseHeroState extends State<_FullBleedExerciseHero> {
+  final PageController _pc = PageController();
+  int _page = 0;
+
+  @override
+  void dispose() {
+    _pc.dispose();
+    super.dispose();
+  }
+
+  void _openFullscreen(BuildContext context) {
+    if (widget.urls.isEmpty) return;
+    final modalPc = PageController(initialPage: _page);
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        opaque: false,
+        barrierColor: Colors.black.withValues(alpha: 0.94),
+        pageBuilder: (ctx, _, _) => Scaffold(
+          backgroundColor: Colors.black,
+          body: Stack(
+            children: [
+              PageView.builder(
+                controller: modalPc,
+                itemCount: widget.urls.length,
+                itemBuilder: (_, i) => InteractiveViewer(
+                  minScale: 1.0,
+                  maxScale: 3.5,
+                  child: Center(
+                    child: ExerciseImage(
+                      url: widget.urls[i],
+                      cacheWidth: 1080,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                ),
+              ),
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: GestureDetector(
+                    onTap: () => Navigator.of(ctx).pop(),
+                    child: Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.16),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.close_rounded,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ).whenComplete(modalPc.dispose);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final count = widget.urls.length;
+
+    return SizedBox(
+      width: double.infinity,
+      height: widget.height,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (count == 0)
+            ColoredBox(color: p.surfaceHigh)
+          else
+            PageView.builder(
+              controller: _pc,
+              itemCount: count,
+              onPageChanged: (i) => setState(() => _page = i),
+              itemBuilder: (_, i) => ExerciseImage(
+                url: widget.urls[i],
+                cacheWidth: 960,
+              ),
+            ),
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0.0, 0.28, 0.65, 1.0],
+                  colors: [
+                    Colors.black.withValues(alpha: 0.45),
+                    Colors.transparent,
+                    p.background.withValues(alpha: 0.35),
+                    p.background,
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: widget.topOverlay,
+          ),
+          if (count > 1)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 16,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(count, (i) {
+                  final active = i == _page;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: active ? 18 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: active ? p.accent : p.textDim,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  );
+                }),
+              ),
+            ),
+          if (count > 0)
+            Positioned(
+              right: 14,
+              bottom: 12,
+              child: GestureDetector(
+                onTap: () => _openFullscreen(context),
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.fullscreen_rounded,
+                    size: 19,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

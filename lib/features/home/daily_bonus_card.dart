@@ -6,8 +6,12 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/press_scale.dart';
 import '../../data/daily_challenge_store.dart';
+import '../../data/exercise_model.dart';
+import '../../data/exercise_repository.dart';
+import '../../data/routine_store.dart';
 import '../../data/session_models.dart';
 import '../../data/settings_store.dart';
+import '../session/session_launcher.dart';
 
 class DailyBonusCard extends StatefulWidget {
   const DailyBonusCard({super.key});
@@ -146,6 +150,46 @@ class _DailyBonusCardState extends State<DailyBonusCard>
         setState(() => _leftSeconds -= 1);
       }
     });
+  }
+
+  Future<Exercise?> _resolveBonusExercise(DailyBonus bonus) async {
+    final cached = ExerciseRepository.cached;
+    if (cached != null && cached.isNotEmpty) {
+      return DailyChallengeStore.matchExercise(bonus, cached);
+    }
+    try {
+      final loaded = await ExerciseRepository.load();
+      return DailyChallengeStore.matchExercise(bonus, loaded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _startBonusSession(DailyBonus bonus) async {
+    SettingsStore.hapticSelection();
+    final ex = await _resolveBonusExercise(bonus);
+    if (!mounted) return;
+    if (ex == null) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Exercises load ho rahi hain — internet check karo.'),
+          ),
+        );
+      return;
+    }
+    await startWorkoutSession(
+      context,
+      customItems: [
+        RoutineItem(
+          exerciseId: ex.id,
+          sets: 1,
+          targetReps: bonus.targetReps,
+        ),
+      ],
+      onCompleted: DailyChallengeStore.markDone,
+    );
   }
 
   void _completeNow() {
@@ -372,32 +416,78 @@ class _DailyBonusCardState extends State<DailyBonusCard>
             ],
           )
         else
-          PressScale(
-            scale: 0.96,
-            onTap: _completeNow,
-            child: Container(
-              height: 46,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: p.accent,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.check_rounded, color: p.onAccent, size: 19),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Mark done',
-                    style: TextStyle(
-                      color: p.onAccent,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: PressScale(
+                  scale: 0.96,
+                  onTap: () => _startBonusSession(bonus),
+                  child: Container(
+                    height: 46,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: p.accent,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.play_arrow_rounded,
+                          color: p.onAccent,
+                          size: 19,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Start',
+                          style: TextStyle(
+                            color: p.onAccent,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: PressScale(
+                  scale: 0.96,
+                  onTap: _completeNow,
+                  child: Container(
+                    height: 46,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: p.surfaceHigh,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.check_rounded,
+                          color: p.textPrimary,
+                          size: 17,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Done',
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
       ],
     );

@@ -16,6 +16,7 @@ Future<void> startWorkoutSession(
   List<String>? onlyIds,
   List<RoutineItem>? customItems,
   String? routineId,
+  VoidCallback? onCompleted,
 }) async {
   if (_launching) return;
 
@@ -62,6 +63,7 @@ Future<void> startWorkoutSession(
         pageBuilder: (_, _, _) => WorkoutSessionScreen(
           plan: plan,
           routineId: routineId,
+          onCompleted: onCompleted,
         ),
         transitionsBuilder: (_, anim, _, child) {
           final curved = CurvedAnimation(
